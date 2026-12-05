@@ -36,14 +36,22 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Android TV focus transitions: fast compositor-only transform/opacity without paint churn */
+/* Android TV focus transitions: fast compositor-only transform/opacity with will-change exclusively on active focus */
+.tv-focusable,
+[data-tv-focusable="true"],
+[data-tv-focus-box="true"] {
+  will-change: auto;
+}
+
 .tv-focusable {
   outline: none;
   transition: transform 80ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity 80ms ease;
 }
 
-.tv-focusable:focus {
-  will-change: transform;
+.tv-focusable:focus,
+[data-tv-focusable="true"]:not([data-tv-focus-wrapper="true"]):focus,
+[data-tv-focusable="true"][data-tv-focus-wrapper="true"]:focus [data-tv-focus-box="true"] {
+  will-change: transform, opacity;
 }
 
 .tv-card-contain {
@@ -357,72 +365,6 @@ html:not(.dark) [data-apps-over-hero="true"] .apps-label {
 }
 .tv-drawer-scrollbar::-webkit-scrollbar-thumb:hover {
   background-color: rgba(148, 163, 184, 0.7);
-}
-
-/* Modo OLED para televisores no-OLED: negro puro #000000, grises atenuados y alto contraste ligero en GPU */
-html[data-oled="true"],
-html[data-oled="true"] body,
-html[data-oled="true"] #root,
-html[data-oled="true"] #gtv-home-shell {
-  background-color: #000000 !important;
-  background-image: none !important;
-  color: #f4f4f5;
-}
-
-html[data-oled="true"] #nava-apps-drawer,
-html[data-oled="true"] #vora-language-setup {
-  background-color: #000000 !important;
-  background-image: none !important;
-}
-
-html[data-oled="true"] #nava-search-root {
-  background-color: rgba(0, 0, 0, 0.985) !important;
-}
-
-html[data-oled="true"] #vora-quick-overlay {
-  background-color: rgba(0, 0, 0, 0.68) !important;
-}
-
-html[data-oled="true"] #vora-quick-panel {
-  background-color: #030304 !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
-}
-
-html[data-oled="true"] #app-update-modal-root > div,
-html[data-oled="true"] #maintenance-notice-modal > div,
-html[data-oled="true"] #vora-default-launcher-modal > div {
-  background-color: #040406 !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
-}
-
-html[data-oled="true"] #vora-quick-panel [data-tv-focusable="true"]:not(:focus),
-html[data-oled="true"] #nava-search-root [data-tv-focusable="true"]:not(:focus),
-html[data-oled="true"] #gtv-home-shell [data-tv-row="apps-only-grid"] [data-tv-focusable="true"]:not(:focus),
-html[data-oled="true"] #gtv-home-shell [data-tv-row="maintenance-banner"],
-html[data-oled="true"] #gtv-home-shell [data-tv-row="live-empty"] {
-  background-color: #08080b !important;
-  border-color: rgba(255, 255, 255, 0.11) !important;
-}
-
-html[data-oled="true"] #gtv-home-shell [data-tv-focus-box="true"] {
-  background-color: #09090d !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
-}
-
-html[data-oled="true"] #app-update-modal-root [class*="bg-[#09090B]"],
-html[data-oled="true"] #maintenance-notice-modal [class*="bg-[#09090B]"],
-html[data-oled="true"] #vora-default-launcher-modal [class*="bg-[#09090B]"] {
-  background-color: #000000 !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
-}
-
-html[data-oled="true"] [data-tv-focusable="true"]:not([data-tv-focus-wrapper="true"]):focus,
-html[data-oled="true"] [data-tv-focusable="true"][data-tv-focus-wrapper="true"]:focus [data-tv-focus-box="true"] {
-  box-shadow:
-    0 0 0 2.5px #000000,
-    0 0 0 5.5px #ffffff,
-    0 0 0 7px rgba(255, 255, 255, 0.28),
-    0 10px 24px rgba(0, 0, 0, 0.88);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,6 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Suspense, lazy, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
+import { TvBootIntro } from './components/TvBootIntro';
 import './index.css';
 
 interface ErrorBoundaryState {
@@ -42,8 +42,72 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundary
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <RootErrorBoundary>
-    <App />
-  </RootErrorBoundary>
+const LazyApp = lazy(() => import('./App.tsx'));
+
+const appContainer = document.getElementById('root')!;
+const appRoot = createRoot(appContainer);
+
+let introHost = document.getElementById('vora-intro-root');
+if (!introHost) {
+  introHost = document.createElement('div');
+  introHost.id = 'vora-intro-root';
+  document.body.appendChild(introHost);
+}
+const introRoot = createRoot(introHost);
+
+let appMountScheduled = false;
+let introCompleted = false;
+
+const renderDeferredApp = (isIntroActive: boolean) => {
+  appRoot.render(
+    <RootErrorBoundary>
+      <Suspense fallback={<div className="w-screen h-screen bg-black" />}>
+        <LazyApp isBootIntroActive={isIntroActive} />
+      </Suspense>
+    </RootErrorBoundary>
+  );
+};
+
+// Paso 2: Una vez que la intro ya está en marcha en GPU, cargar dinámicamente menús, carruseles e iconos en segundo plano
+const scheduleDeferredAppLoad = () => {
+  if (appMountScheduled) return;
+  appMountScheduled = true;
+
+  window.requestAnimationFrame(() => {
+    window.setTimeout(() => {
+      renderDeferredApp(!introCompleted);
+    }, 600);
+  });
+};
+
+// Paso 3: Al finalizar la animación de entrada, desmontar y hacer .remove() completo del contenedor y capas blur de la intro
+const cleanupIntroFromDom = () => {
+  if (introCompleted) return;
+  introCompleted = true;
+
+  if (!appMountScheduled) {
+    appMountScheduled = true;
+  }
+  renderDeferredApp(false);
+  window.dispatchEvent(new CustomEvent('voraBootIntroComplete'));
+
+  window.requestAnimationFrame(() => {
+    introRoot.unmount();
+    if (introHost) {
+      introHost.querySelectorAll('[data-vora-intro-gpu="true"], [data-vora-intro-container="true"]').forEach((node) => {
+        node.remove();
+      });
+      introHost.remove();
+      introHost = null;
+    }
+  });
+};
+
+// Paso 1 (Critical Path): En el primer milisegundo renderizar ÚNICAMENTE la intro principal
+introRoot.render(
+  <TvBootIntro
+    isOpen
+    onStarted={scheduleDeferredAppLoad}
+    onComplete={cleanupIntroFromDom}
+  />
 );

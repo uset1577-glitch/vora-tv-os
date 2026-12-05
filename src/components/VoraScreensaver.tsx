@@ -41,13 +41,16 @@ export function VoraScreensaver({
     }
   }, [isActive]);
 
-  // Precargar todas las imágenes del salvapantallas para transiciones instantáneas
+  // Cargar el siguiente fondo únicamente cuando el salvapantallas está activo (cero descargas en arranque)
   useEffect(() => {
-    SCREENSAVER_WALLPAPERS.forEach((src) => {
-      const img = new Image();
-      img.src = src;
-    });
-  }, []);
+    if (!isActive) return;
+    const nextIndex = (currentBgIndex + 1) % SCREENSAVER_WALLPAPERS.length;
+    const nextSrc = SCREENSAVER_WALLPAPERS[nextIndex];
+    if (!nextSrc) return;
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = nextSrc;
+  }, [isActive, currentBgIndex]);
 
   // Rotar fondos fotográficos cada 18 segundos
   useEffect(() => {
@@ -148,6 +151,7 @@ export function VoraScreensaver({
               key={currentWallpaper}
               src={currentWallpaper}
               alt=""
+              decoding="async"
               initial={{ opacity: 0, scale: 1.02 }}
               animate={{ opacity: 1, scale: 1.07 }}
               exit={{ opacity: 0 }}
@@ -185,6 +189,8 @@ export function VoraScreensaver({
                     <img
                       src={spotify.albumArt}
                       alt={spotify.album || spotify.track}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-11 h-11 rounded-lg object-cover shadow-lg shrink-0"
                     />

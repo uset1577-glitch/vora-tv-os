@@ -9,6 +9,7 @@ import {
 } from '../data/suggestions';
 import { getTranslations } from '../i18n/translations';
 import type { AppLanguage, AppSuggestion, InstalledApp } from '../types/launcher';
+import { LazyTvImage } from './LazyTvImage';
 
 interface LivePlatformsViewProps {
   allApps: InstalledApp[];
@@ -211,12 +212,9 @@ export function LivePlatformsView({
                   data-tv-focus-box="true"
                   className="tv-focusable transform-gpu relative aspect-video w-full rounded-2xl overflow-hidden bg-zinc-300 dark:bg-zinc-900 border border-black/15 dark:border-white/15 group-focus:scale-[1.04] shadow-md"
                 >
-                  <img
+                  <LazyTvImage
                     src={landscapeImage}
                     alt={item.title}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
                     onError={() => markFailed(item.id)}
                     className="w-full h-full object-cover object-center"
                   />

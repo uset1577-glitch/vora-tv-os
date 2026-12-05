@@ -95,8 +95,10 @@ export function useSpotifyNowPlaying(isScreensaverActive: boolean) {
     }
   }, [isNative]);
 
-  // Suscripción nativa en tiempo real + escucha de OAuth popup
+  // Suscripción nativa y escucha OAuth únicamente cuando el salvapantallas está activo (cero trabajo en arranque)
   useEffect(() => {
+    if (!isScreensaverActive) return;
+
     void fetchWebConfig();
     void refreshSpotify();
 
@@ -133,16 +135,16 @@ export function useSpotifyNowPlaying(isScreensaverActive: boolean) {
       window.removeEventListener('voraTvResume', handleResumeOrFocus);
       window.removeEventListener('focus', handleResumeOrFocus);
     };
-  }, [fetchWebConfig, isNative, refreshSpotify]);
+  }, [isScreensaverActive, fetchWebConfig, isNative, refreshSpotify]);
 
-  // Polling periódico: cada 2.5s cuando el salvapantallas está abierto, cada 10s en segundo plano
+  // Polling periódico: cada 2.5s únicamente mientras el salvapantallas está abierto
   useEffect(() => {
-    const intervalMs = isScreensaverActive ? 2_500 : 10_000;
+    if (!isScreensaverActive) return;
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void refreshSpotify();
       }
-    }, intervalMs);
+    }, 2_500);
 
     return () => window.clearInterval(id);
   }, [isScreensaverActive, refreshSpotify]);

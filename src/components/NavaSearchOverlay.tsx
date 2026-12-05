@@ -21,6 +21,7 @@ import type {
   GoogleTvLiveCatalog,
   InstalledApp,
 } from '../types/launcher';
+import { LazyTvImage } from './LazyTvImage';
 import { TvKeyboard } from './TvKeyboard';
 
 type SearchFilter = 'all' | 'apps' | 'media';
@@ -64,8 +65,13 @@ interface SearchMediaThumbProps {
 }
 
 function SearchMediaThumb({ src, alt, mediaKind, accentGradient }: SearchMediaThumbProps) {
-  const [failed, setFailed] = useState(false);
-  const valid = Boolean(src && isValidImageUrl(src) && !failed);
+  const valid = Boolean(src && isValidImageUrl(src));
+  const fallbackIcon =
+    mediaKind === 'series' ? (
+      <Tv className="w-5 h-5 text-white/75" />
+    ) : (
+      <Film className="w-5 h-5 text-white/75" />
+    );
 
   return (
     <div
@@ -76,17 +82,14 @@ function SearchMediaThumb({ src, alt, mediaKind, accentGradient }: SearchMediaTh
       }}
     >
       {valid ? (
-        <img
+        <LazyTvImage
           src={src}
           alt={alt}
-          referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
           className="w-full h-full object-cover"
+          fallback={<span className="w-full h-full flex items-center justify-center">{fallbackIcon}</span>}
         />
-      ) : mediaKind === 'series' ? (
-        <Tv className="w-5 h-5 text-white/75" />
       ) : (
-        <Film className="w-5 h-5 text-white/75" />
+        fallbackIcon
       )}
     </div>
   );
@@ -510,16 +513,12 @@ export function NavaSearchOverlay({
                             className="tv-focusable min-h-[56px] flex items-center gap-3 px-3 py-2 rounded-xl bg-zinc-200/80 dark:bg-white/[0.06] border border-zinc-900/10 dark:border-white/10 text-left focus:bg-zinc-900 focus:text-white dark:focus:bg-white dark:focus:text-zinc-950 focus:scale-[1.02] group"
                           >
                             <div className="w-10 h-10 rounded-lg bg-zinc-300/70 dark:bg-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
-                              {app.icon ? (
-                                <img
-                                  src={app.icon}
-                                  alt={app.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-contain p-1"
-                                />
-                              ) : (
-                                <AppWindow className="w-5 h-5 text-zinc-400" />
-                              )}
+                              <LazyTvImage
+                                src={app.icon}
+                                alt={app.name}
+                                className="w-full h-full object-contain p-1"
+                                fallback={<AppWindow className="w-5 h-5 text-zinc-400" />}
+                              />
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="font-semibold text-[13px] leading-snug break-words">

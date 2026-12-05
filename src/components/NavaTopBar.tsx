@@ -125,7 +125,7 @@ export const NavaTopBar = memo(function NavaTopBar({
       data-tv-over-dark={heroTone ? 'true' : undefined}
       data-tv-hidden={effectiveVisible ? undefined : 'true'}
       aria-hidden={!effectiveVisible}
-      className={`fixed top-0 left-0 right-0 z-30 flex items-center justify-between gap-8 px-12 pt-5 pb-3.5 will-change-transform transition-transform duration-150 ease-out ${
+      className={`fixed top-0 left-0 right-0 z-30 flex items-center justify-between gap-8 px-12 pt-5 pb-3.5 transition-transform duration-150 ease-out ${
         effectiveVisible
           ? 'translate-y-0 pointer-events-auto'
           : '-translate-y-full pointer-events-none'

@@ -72,7 +72,6 @@ export interface GoogleTvLiveCatalog {
 
 export interface LauncherSettings {
   themeMode: ThemeMode;
-  oledMode: boolean;
   language: AppLanguage;
   backgroundId: string;
   use24HourClock: boolean;

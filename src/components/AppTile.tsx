@@ -1,6 +1,7 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { AppWindow, Star } from 'lucide-react';
 import type { InstalledApp } from '../types/launcher';
+import { LazyTvImage } from './LazyTvImage';
 
 interface AppTileProps {
   app: InstalledApp;
@@ -22,7 +23,6 @@ export const AppTile = memo(function AppTile({
   onToggleFavorite,
 }: AppTileProps) {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
-  const [iconError, setIconError] = useState(false);
 
   useEffect(() => {
     const el = buttonRef.current;
@@ -53,17 +53,12 @@ export const AppTile = memo(function AppTile({
         data-tv-focus-box="true"
         className="tv-focusable transform-gpu relative w-24 h-24 rounded-[22px] bg-slate-200/85 dark:bg-zinc-800/90 border-2 border-zinc-900/15 dark:border-white/20 group-focus:scale-[1.08] overflow-hidden p-1.5 flex items-center justify-center shrink-0 shadow-lg"
       >
-        {app.icon && !iconError ? (
-          <img
-            src={app.icon}
-            alt={app.name}
-            referrerPolicy="no-referrer"
-            onError={() => setIconError(true)}
-            className="w-full h-full object-contain rounded-[16px]"
-          />
-        ) : (
-          <AppWindow className="w-9 h-9 text-zinc-400" />
-        )}
+        <LazyTvImage
+          src={app.icon}
+          alt={app.name}
+          className="w-full h-full object-contain rounded-[16px]"
+          fallback={<AppWindow className="w-9 h-9 text-zinc-400" />}
+        />
 
         {isFavorite && (
           <span

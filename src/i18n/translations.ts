@@ -209,10 +209,6 @@ export interface LauncherTranslations {
     };
     languageCardTitle: string;
     languageCardSubtitle: (currentLang: string) => string;
-    oledCardTitle: string;
-    oledCardSubtitle: string;
-    oledOn: string;
-    oledOff: string;
     defaultLauncherTitle: string;
     defaultLauncherSubtitle: string;
     notificationsPanelTitle: string;
@@ -301,8 +297,6 @@ export interface LauncherTranslations {
       accessibilityNativeOnly: string;
       notificationsNativeOnly: string;
       languageChanged: (langName: string) => string;
-      oledEnabled: string;
-      oledDisabled: string;
       defaultLauncherAlready: string;
     };
     tvSections: Record<string, string>;
@@ -462,10 +456,6 @@ export const TRANSLATIONS: Record<AppLanguage, LauncherTranslations> = {
       },
       languageCardTitle: 'Idioma · Language',
       languageCardSubtitle: (currentLang) => `Actual: ${currentLang} · Cambiar idioma del sistema`,
-      oledCardTitle: 'Modo OLED',
-      oledCardSubtitle: 'Negro puro #000000 para TV no-OLED · Atenúa grises',
-      oledOn: 'Activado',
-      oledOff: 'Desactivado',
       defaultLauncherTitle: 'Launcher predeterminado',
       defaultLauncherSubtitle: 'Fijar VORA TV OS como pantalla de inicio',
       notificationsPanelTitle: 'Avisos y estado del sistema',
@@ -576,8 +566,6 @@ export const TRANSLATIONS: Record<AppLanguage, LauncherTranslations> = {
         accessibilityNativeOnly: 'Accesibilidad · Disponible en Android TV',
         notificationsNativeOnly: 'Notificaciones · Disponible en Android TV',
         languageChanged: (langName) => `Idioma actualizado a ${langName}`,
-        oledEnabled: 'Modo OLED activado · Negro puro #000000',
-        oledDisabled: 'Modo OLED desactivado',
         defaultLauncherAlready: 'VORA TV OS ya está fijado como launcher predeterminado',
       },
       tvSections: {
@@ -750,10 +738,6 @@ export const TRANSLATIONS: Record<AppLanguage, LauncherTranslations> = {
       },
       languageCardTitle: 'Language · Idioma',
       languageCardSubtitle: (currentLang) => `Current: ${currentLang} · Change interface language`,
-      oledCardTitle: 'OLED Mode',
-      oledCardSubtitle: 'Pure black #000000 for non-OLED TVs · Dims grays',
-      oledOn: 'On',
-      oledOff: 'Off',
       defaultLauncherTitle: 'Default launcher',
       defaultLauncherSubtitle: 'Set VORA TV OS as your home screen',
       notificationsPanelTitle: 'System notices & status',
@@ -864,8 +848,6 @@ export const TRANSLATIONS: Record<AppLanguage, LauncherTranslations> = {
         accessibilityNativeOnly: 'Accessibility · Available on Android TV',
         notificationsNativeOnly: 'Notifications · Available on Android TV',
         languageChanged: (langName) => `Language changed to ${langName}`,
-        oledEnabled: 'OLED Mode enabled · Pure black #000000',
-        oledDisabled: 'OLED Mode disabled',
         defaultLauncherAlready: 'VORA TV OS is already your default launcher',
       },
       tvSections: {
@@ -1038,10 +1020,6 @@ export const TRANSLATIONS: Record<AppLanguage, LauncherTranslations> = {
       },
       languageCardTitle: 'Idioma · Language',
       languageCardSubtitle: (currentLang) => `Atual: ${currentLang} · Alterar idioma da interface`,
-      oledCardTitle: 'Modo OLED',
-      oledCardSubtitle: 'Preto puro #000000 para TV não-OLED · Atenua cinzas',
-      oledOn: 'Ativado',
-      oledOff: 'Desativado',
       defaultLauncherTitle: 'Launcher padrão',
       defaultLauncherSubtitle: 'Definir VORA TV OS como tela inicial',
       notificationsPanelTitle: 'Avisos e status do sistema',
@@ -1152,8 +1130,6 @@ export const TRANSLATIONS: Record<AppLanguage, LauncherTranslations> = {
         accessibilityNativeOnly: 'Acessibilidade · Disponível na Android TV',
         notificationsNativeOnly: 'Notificações · Disponível na Android TV',
         languageChanged: (langName) => `Idioma alterado para ${langName}`,
-        oledEnabled: 'Modo OLED ativado · Preto puro #000000',
-        oledDisabled: 'Modo OLED desativado',
         defaultLauncherAlready: 'VORA TV OS já está definido como launcher padrão',
       },
       tvSections: {
@@ -1326,10 +1302,6 @@ export const TRANSLATIONS: Record<AppLanguage, LauncherTranslations> = {
       },
       languageCardTitle: 'Langue · Language',
       languageCardSubtitle: (currentLang) => `Actuelle : ${currentLang} · Changer la langue`,
-      oledCardTitle: 'Mode OLED',
-      oledCardSubtitle: 'Noir pur #000000 pour TV non-OLED · Atténue les gris',
-      oledOn: 'Activé',
-      oledOff: 'Désactivé',
       defaultLauncherTitle: 'Lanceur par défaut',
       defaultLauncherSubtitle: 'Définir VORA TV OS comme écran d’accueil',
       notificationsPanelTitle: 'Avis et état du système',
@@ -1440,8 +1412,6 @@ export const TRANSLATIONS: Record<AppLanguage, LauncherTranslations> = {
         accessibilityNativeOnly: 'Accessibilité · Disponible sur Android TV',
         notificationsNativeOnly: 'Notifications · Disponible sur Android TV',
         languageChanged: (langName) => `Langue définie sur ${langName}`,
-        oledEnabled: 'Mode OLED activé · Noir pur #000000',
-        oledDisabled: 'Mode OLED désactivé',
         defaultLauncherAlready: 'VORA TV OS est déjà votre lanceur par défaut',
       },
       tvSections: {

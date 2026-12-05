@@ -19,11 +19,17 @@ import type {
   InstalledApp,
   LauncherRemoteStatus,
 } from '../types/launcher';
+import { LazyTvImage } from './LazyTvImage';
+import { VirtualHorizontalRow } from './VirtualHorizontalRow';
 
 interface StreamingFilterOption {
   id: string;
   label: string;
 }
+
+type AppsRowEntry =
+  | { kind: 'app'; app: InstalledApp }
+  | { kind: 'all-apps' };
 
 interface GoogleTvHomeProps {
   allApps: InstalledApp[];
@@ -34,7 +40,6 @@ interface GoogleTvHomeProps {
   isNative: boolean;
   showSuggestions: boolean;
   appsOnlyMode?: boolean;
-  oledMode?: boolean;
   maintenanceNotice?: LauncherRemoteStatus | null;
   heroFadeColor: string;
   onScrollTopChange: (atTop: boolean) => void;
@@ -60,11 +65,9 @@ function hexToRgba(hex: string, alpha: number): string {
 const HeroBackdropImage = memo(function HeroBackdropImage({
   backdropUrl,
   accentGradient,
-  oledMode = false,
 }: {
   backdropUrl?: string;
   accentGradient?: string;
-  oledMode?: boolean;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const showImage = Boolean(backdropUrl && failedUrl !== backdropUrl);
@@ -73,9 +76,8 @@ const HeroBackdropImage = memo(function HeroBackdropImage({
     <div
       className="relative w-full h-full"
       style={{
-        background: oledMode
-          ? '#000000'
-          : accentGradient || 'linear-gradient(135deg, #141923 0%, #273244 100%)',
+        background:
+          accentGradient || 'linear-gradient(135deg, #141923 0%, #273244 100%)',
       }}
     >
       {showImage && (
@@ -145,14 +147,14 @@ const HeroLogoOrTitle = memo(function HeroLogoOrTitle({
 const CircularAppShortcut = memo(function CircularAppShortcut({
   app,
   isInitial = false,
+  eager = false,
   onLaunch,
 }: {
   app: InstalledApp;
   isInitial?: boolean;
+  eager?: boolean;
   onLaunch: (app: InstalledApp) => void;
 }) {
-  const [imgErr, setImgErr] = useState(false);
-
   return (
     <button
       type="button"
@@ -169,20 +171,15 @@ const CircularAppShortcut = memo(function CircularAppShortcut({
         data-tv-focus-box="true"
         className="tv-focusable w-[84px] h-[84px] lg:w-[88px] lg:h-[88px] rounded-[22px] overflow-hidden bg-slate-200/85 dark:bg-zinc-800/90 border-2 border-white/30 group-focus:scale-110 group-focus:border-white p-1.5 flex items-center justify-center shadow-sm"
       >
-        {app.icon && !imgErr ? (
-          <img
-            src={app.icon}
-            alt={app.name}
-            width={88}
-            height={88}
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setImgErr(true)}
-            className="w-full h-full object-contain rounded-[16px]"
-          />
-        ) : (
-          <AppWindow className="w-8 h-8 text-slate-400" />
-        )}
+        <LazyTvImage
+          src={app.icon}
+          alt={app.name}
+          width={88}
+          height={88}
+          eager={eager}
+          className="w-full h-full object-contain rounded-[16px]"
+          fallback={<AppWindow className="w-8 h-8 text-slate-400" />}
+        />
       </div>
 
       <span className="apps-label w-full text-[13px] font-medium truncate text-center leading-tight text-slate-800 dark:text-zinc-200 group-focus:font-bold">
@@ -199,8 +196,6 @@ const AppsOnlyGridTile = memo(function AppsOnlyGridTile({
   app: InstalledApp;
   onLaunch: (app: InstalledApp) => void;
 }) {
-  const [imgErr, setImgErr] = useState(false);
-
   return (
     <button
       type="button"
@@ -212,21 +207,14 @@ const AppsOnlyGridTile = memo(function AppsOnlyGridTile({
       className="tv-focusable group rounded-2xl bg-[#EEF2F7]/85 dark:bg-white/[0.06] border border-slate-900/10 dark:border-white/10 p-3.5 flex flex-col items-center gap-2.5 text-center focus:bg-[#18202C] focus:text-white dark:focus:bg-white dark:focus:text-zinc-950 focus:scale-[1.05] shadow-sm"
     >
       <div className="w-16 h-16 rounded-2xl overflow-hidden bg-slate-200/85 dark:bg-zinc-800/90 p-1.5 flex items-center justify-center shrink-0">
-        {app.icon && !imgErr ? (
-          <img
-            src={app.icon}
-            alt={app.name}
-            width={64}
-            height={64}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setImgErr(true)}
-            className="w-full h-full object-contain rounded-[10px]"
-          />
-        ) : (
-          <AppWindow className="w-7 h-7 text-slate-400" />
-        )}
+        <LazyTvImage
+          src={app.icon}
+          alt={app.name}
+          width={64}
+          height={64}
+          className="w-full h-full object-contain rounded-[10px]"
+          fallback={<AppWindow className="w-7 h-7 text-slate-400" />}
+        />
       </div>
       <span className="w-full text-[13px] font-semibold truncate text-slate-900 dark:text-zinc-100 group-focus:text-white dark:group-focus:text-zinc-950">
         {app.name}
@@ -244,8 +232,6 @@ const MoviePosterCard = memo(function MoviePosterCard({
   eager: boolean;
   onLaunchSuggestion: (suggestion: AppSuggestion) => void;
 }) {
-  const [imgErr, setImgErr] = useState(false);
-
   return (
     <button
       type="button"
@@ -258,27 +244,23 @@ const MoviePosterCard = memo(function MoviePosterCard({
       <div
         data-tv-focus-box="true"
         style={{ background: movie.accentGradient }}
-        className="tv-focusable transform-gpu relative w-[152px] h-[228px] rounded-2xl overflow-hidden bg-slate-300 dark:bg-zinc-900 border border-black/15 dark:border-white/15 group-focus:scale-[1.06]"
+        className="tv-focusable relative w-[152px] h-[228px] rounded-2xl overflow-hidden bg-slate-300 dark:bg-zinc-900 border border-black/15 dark:border-white/15 group-focus:scale-[1.06]"
       >
-        {movie.posterUrl && !imgErr ? (
-          <img
-            src={movie.posterUrl}
-            alt={movie.title}
-            width={152}
-            height={228}
-            loading={eager ? 'eager' : 'lazy'}
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setImgErr(true)}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="w-full h-full flex items-end p-3.5">
-            <span className="font-display text-sm font-bold text-white line-clamp-3">
-              {movie.title}
-            </span>
-          </div>
-        )}
+        <LazyTvImage
+          src={movie.posterUrl}
+          alt={movie.title}
+          width={152}
+          height={228}
+          eager={eager}
+          className="w-full h-full object-cover"
+          fallback={
+            <div className="w-full h-full flex items-end p-3.5">
+              <span className="font-display text-sm font-bold text-white line-clamp-3">
+                {movie.title}
+              </span>
+            </div>
+          }
+        />
       </div>
       <div className="mt-2.5 px-0.5">
         <div className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
@@ -304,7 +286,6 @@ const SeriesLandscapeCard = memo(function SeriesLandscapeCard({
   eager: boolean;
   onLaunchSuggestion: (suggestion: AppSuggestion) => void;
 }) {
-  const [imgErr, setImgErr] = useState(false);
   const landscapeImage = show.backdropUrl || show.posterUrl;
 
   return (
@@ -319,27 +300,23 @@ const SeriesLandscapeCard = memo(function SeriesLandscapeCard({
       <div
         data-tv-focus-box="true"
         style={{ background: show.accentGradient }}
-        className="tv-focusable transform-gpu relative w-[248px] h-[140px] rounded-2xl overflow-hidden bg-slate-300 dark:bg-zinc-900 border border-black/15 dark:border-white/15 group-focus:scale-[1.05]"
+        className="tv-focusable relative w-[248px] h-[140px] rounded-2xl overflow-hidden bg-slate-300 dark:bg-zinc-900 border border-black/15 dark:border-white/15 group-focus:scale-[1.05]"
       >
-        {landscapeImage && !imgErr ? (
-          <img
-            src={landscapeImage}
-            alt={show.title}
-            width={248}
-            height={140}
-            loading={eager ? 'eager' : 'lazy'}
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setImgErr(true)}
-            className="w-full h-full object-cover object-center"
-          />
-        ) : (
-          <div className="w-full h-full flex items-end p-3.5">
-            <span className="font-display text-sm font-bold text-white line-clamp-2">
-              {show.title}
-            </span>
-          </div>
-        )}
+        <LazyTvImage
+          src={landscapeImage}
+          alt={show.title}
+          width={248}
+          height={140}
+          eager={eager}
+          className="w-full h-full object-cover object-center"
+          fallback={
+            <div className="w-full h-full flex items-end p-3.5">
+              <span className="font-display text-sm font-bold text-white line-clamp-2">
+                {show.title}
+              </span>
+            </div>
+          }
+        />
       </div>
       <div className="mt-2.5 px-0.5">
         <div className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
@@ -364,7 +341,7 @@ const MoviesSection = memo(function MoviesSection({
   tHome: LauncherTranslations['home'];
   onLaunchSuggestion: (suggestion: AppSuggestion) => void;
 }) {
-  const visibleMovies = useMemo(() => movies.slice(0, 14), [movies]);
+  const visibleMovies = useMemo(() => movies.slice(0, 24), [movies]);
   if (visibleMovies.length === 0) return null;
 
   return (
@@ -378,19 +355,21 @@ const MoviesSection = memo(function MoviesSection({
         </span>
       </div>
 
-      <div
-        data-tv-row="movies"
-        className="flex items-start gap-4 overflow-x-auto no-scrollbar py-4 px-4 -mx-4"
-      >
-        {visibleMovies.map((movie, index) => (
+      <VirtualHorizontalRow
+        items={visibleMovies}
+        itemWidth={152}
+        gap={16}
+        overscan={2}
+        rowName="movies"
+        getKey={(movie) => movie.id}
+        renderItem={(movie) => (
           <MoviePosterCard
-            key={movie.id}
             movie={movie}
-            eager={index < 7}
+            eager={false}
             onLaunchSuggestion={onLaunchSuggestion}
           />
-        ))}
-      </div>
+        )}
+      />
     </section>
   );
 });
@@ -445,11 +424,11 @@ const SeriesSection = memo(function SeriesSection({
         </div>
       </div>
 
-      <div
-        data-tv-row="series"
-        className="flex items-start gap-4 overflow-x-auto no-scrollbar py-4 px-4 -mx-4"
-      >
-        {filteredSeries.length === 0 ? (
+      {filteredSeries.length === 0 ? (
+        <div
+          data-tv-row="series"
+          className="flex items-start gap-4 overflow-x-auto no-scrollbar py-4 px-4 -mx-4"
+        >
           <button
             type="button"
             data-tv-focusable="true"
@@ -459,17 +438,24 @@ const SeriesSection = memo(function SeriesSection({
           >
             {tHome.noSeriesForPlatform}
           </button>
-        ) : (
-          filteredSeries.map((show, index) => (
+        </div>
+      ) : (
+        <VirtualHorizontalRow
+          items={filteredSeries}
+          itemWidth={248}
+          gap={16}
+          overscan={2}
+          rowName="series"
+          getKey={(show) => show.id}
+          renderItem={(show) => (
             <SeriesLandscapeCard
-              key={show.id}
               show={show}
-              eager={index < 6}
+              eager={false}
               onLaunchSuggestion={onLaunchSuggestion}
             />
-          ))
-        )}
-      </div>
+          )}
+        />
+      )}
     </section>
   );
 });
@@ -483,7 +469,6 @@ export const GoogleTvHome = memo(function GoogleTvHome({
   isNative,
   showSuggestions,
   appsOnlyMode = false,
-  oledMode = false,
   maintenanceNotice = null,
   heroFadeColor,
   onScrollTopChange,
@@ -532,6 +517,13 @@ export const GoogleTvHome = memo(function GoogleTvHome({
 
     return result;
   }, [allApps, favoriteApps]);
+
+  const appsRowEntries = useMemo<AppsRowEntry[]>(() => {
+    return [
+      ...circularApps.map((app): AppsRowEntry => ({ kind: 'app', app })),
+      { kind: 'all-apps' },
+    ];
+  }, [circularApps]);
 
   // Todas las apps ordenadas para la cuadrícula limpia de Modo Solo Apps
   const allAppsForGrid = useMemo(() => {
@@ -614,11 +606,11 @@ export const GoogleTvHome = memo(function GoogleTvHome({
   const filteredSeries = useMemo(() => {
     if (appsOnlyMode) return [];
     if (platformFilter === 'all') {
-      return dedupedCatalog.series.slice(0, 14);
+      return dedupedCatalog.series.slice(0, 24);
     }
     return filterSeriesByPlatform(dedupedCatalog.series, platformFilter, allApps).slice(
       0,
-      14
+      24
     );
   }, [appsOnlyMode, dedupedCatalog.series, platformFilter, allApps]);
 
@@ -638,7 +630,7 @@ export const GoogleTvHome = memo(function GoogleTvHome({
   const hasMoviesBelow = Boolean(!appsOnlyMode && showSuggestions && dedupedCatalog.movies.length > 0);
   const hasActiveHero = Boolean(activeHero);
 
-  // Listener pasivo nativo + fade GPU ligero (solo opacity y translate3d, cero blur/reflow)
+  // Listener pasivo nativo + fade GPU ligero (solo opacity, cero blur/reflow)
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -656,18 +648,10 @@ export const GoogleTvHome = memo(function GoogleTvHome({
       if (appsOnlyMode || !hasActiveHero) return;
 
       if (reducedMotion) {
-        if (heroBgRef.current) {
-          heroBgRef.current.style.opacity = '1';
-        }
-        if (heroContentRef.current) {
-          heroContentRef.current.style.opacity = '1';
-        }
-        if (appsSectionRef.current) {
-          appsSectionRef.current.style.opacity = '1';
-        }
-        if (lowerSectionRef.current) {
-          lowerSectionRef.current.style.opacity = '1';
-        }
+        if (heroBgRef.current) heroBgRef.current.style.opacity = '1';
+        if (heroContentRef.current) heroContentRef.current.style.opacity = '1';
+        if (appsSectionRef.current) appsSectionRef.current.style.opacity = '1';
+        if (lowerSectionRef.current) lowerSectionRef.current.style.opacity = '1';
         return;
       }
 
@@ -719,36 +703,6 @@ export const GoogleTvHome = memo(function GoogleTvHome({
     };
   }, [appsOnlyMode, hasActiveHero, hasMoviesBelow]);
 
-  // Pre-decodificar las primeras carátulas de Estrenos y Series en segundo plano
-  // para que al bajar desde "Tus aplicaciones" aparezcan al instante sin pausas
-  useEffect(() => {
-    if (appsOnlyMode || !showSuggestions) return;
-    const urls = [
-      ...dedupedCatalog.movies.slice(0, 8).map((m) => m.posterUrl),
-      ...filteredSeries.slice(0, 6).map((s) => s.backdropUrl || s.posterUrl),
-    ].filter((u): u is string => Boolean(u));
-    if (urls.length === 0) return;
-
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      for (const src of urls) {
-        const img = new Image();
-        img.referrerPolicy = 'no-referrer';
-        img.decoding = 'async';
-        img.src = src;
-        if (typeof img.decode === 'function') {
-          void img.decode().catch(() => {});
-        }
-      }
-    }, 260);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [appsOnlyMode, showSuggestions, dedupedCatalog.movies, filteredSeries]);
-
   const heroResolvedPkg = activeHero ? resolvePackageAlias(activeHero.packageName, allApps) : '';
   const heroMatchedApp = heroResolvedPkg
     ? allApps.find((a) => a.packageName === heroResolvedPkg)
@@ -759,7 +713,6 @@ export const GoogleTvHome = memo(function GoogleTvHome({
     if (!activeHero) return;
     onLaunchSuggestion({ ...activeHero, packageName: heroResolvedPkg });
   }, [activeHero, heroResolvedPkg, onLaunchSuggestion]);
-
 
   const handleCircleLaunch = useCallback(
     (clicked: InstalledApp) => {
@@ -787,6 +740,43 @@ export const GoogleTvHome = memo(function GoogleTvHome({
     [heroFadeColor]
   );
 
+  const renderAppsRowEntry = useCallback(
+    (entry: AppsRowEntry, index: number) => {
+      if (entry.kind === 'all-apps') {
+        return (
+          <button
+            type="button"
+            data-tv-focusable="true"
+            data-tv-focus-wrapper="true"
+            data-tv-id="row-all-apps"
+            onClick={onOpenAllApps}
+            className="group w-[108px] shrink-0 flex flex-col items-center gap-2 py-2 focus:outline-none scroll-my-12"
+          >
+            <div
+              data-tv-focus-box="true"
+              className="apps-all-circle tv-focusable w-[84px] h-[84px] lg:w-[88px] lg:h-[88px] rounded-[22px] border-2 bg-slate-900/10 dark:bg-white/10 border-slate-900/15 dark:border-white/20 text-slate-700 dark:text-zinc-200 group-focus:scale-110 group-focus:border-white group-focus:bg-[#18202C] group-focus:text-white dark:group-focus:bg-white dark:group-focus:text-zinc-950 flex items-center justify-center shadow-md"
+            >
+              <LayoutGrid className="w-7 h-7" />
+            </div>
+            <span className="apps-label w-full text-[13px] font-medium truncate text-center leading-tight text-slate-800 dark:text-zinc-200 group-focus:font-bold">
+              {tHome.seeAll}
+            </span>
+          </button>
+        );
+      }
+
+      return (
+        <CircularAppShortcut
+          app={entry.app}
+          isInitial={index === 0}
+          eager={index < 7}
+          onLaunch={handleCircleLaunch}
+        />
+      );
+    },
+    [handleCircleLaunch, onOpenAllApps, tHome.seeAll]
+  );
+
   // MODO SOLO APPS: Sin recomendaciones ni fondos pesados, máxima fluidez en TV
   if (appsOnlyMode) {
     const isMaintenance = Boolean(maintenanceNotice?.maintenanceMode);
@@ -807,86 +797,63 @@ export const GoogleTvHome = memo(function GoogleTvHome({
               <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-5 h-5" />
               </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                    {maintenanceNotice?.title || tHome.maintenanceTitleFallback}
-                  </div>
-                  <div className="text-xs text-slate-600 dark:text-zinc-300 truncate mt-0.5">
-                    {tHome.maintenanceStatusPrefix}{' '}
-                    {maintenanceNotice?.message || tHome.maintenanceMsgFallback}
-                  </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {maintenanceNotice?.title || tHome.maintenanceTitleFallback}
+                </div>
+                <div className="text-xs text-slate-600 dark:text-zinc-300 truncate mt-0.5">
+                  {tHome.maintenanceStatusPrefix}{' '}
+                  {maintenanceNotice?.message || tHome.maintenanceMsgFallback}
                 </div>
               </div>
-              {onOpenMaintenanceInfo && (
-                <button
-                  type="button"
-                  data-tv-focusable="true"
-                  data-tv-id="home-maintenance-info"
-                  onClick={onOpenMaintenanceInfo}
-                  className="tv-focusable px-4 py-2 rounded-full bg-amber-500 text-zinc-950 text-xs font-bold whitespace-nowrap shrink-0 focus:bg-[#18202C] focus:text-white dark:focus:bg-white dark:focus:text-zinc-950 focus:scale-105"
-                >
-                  {tHome.viewNotice}
-                </button>
-              )}
             </div>
-          )}
-
-          {/* Fila rápida de favoritas */}
-          <section aria-label={tHome.appsOnlySectionAria} data-apps-over-hero="false">
-            <div className="flex items-center justify-between mb-1">
-              <div>
-                <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-                  {tHome.appsOnlyTitle}
-                </h1>
-                <p className="text-xs text-slate-600 dark:text-zinc-400 mt-0.5">
-                  {tHome.appsOnlyHint}
-                </p>
-              </div>
-            </div>
-
-            <div
-              ref={appsRowRef}
-              data-tv-row="apps"
-              data-tv-scroll-top="true"
-              className="flex items-start gap-4 overflow-x-auto no-scrollbar py-4 px-4 -mx-4"
-            >
-              {circularApps.map((app, index) => (
-                <CircularAppShortcut
-                  key={app.packageName}
-                  app={app}
-                  isInitial={index === 0}
-                  onLaunch={handleCircleLaunch}
-                />
-              ))}
-
+            {onOpenMaintenanceInfo && (
               <button
                 type="button"
                 data-tv-focusable="true"
-                data-tv-focus-wrapper="true"
-                data-tv-id="row-all-apps"
-                onClick={onOpenAllApps}
-                className="group w-[108px] shrink-0 flex flex-col items-center gap-2 py-2 focus:outline-none scroll-my-12"
+                data-tv-id="home-maintenance-info"
+                onClick={onOpenMaintenanceInfo}
+                className="tv-focusable px-4 py-2 rounded-full bg-amber-500 text-zinc-950 text-xs font-bold whitespace-nowrap shrink-0 focus:bg-[#18202C] focus:text-white dark:focus:bg-white dark:focus:text-zinc-950 focus:scale-105"
               >
-                <div
-                  data-tv-focus-box="true"
-                  className="apps-all-circle tv-focusable w-[84px] h-[84px] lg:w-[88px] lg:h-[88px] rounded-[22px] border-2 bg-slate-900/10 dark:bg-white/10 border-slate-900/15 dark:border-white/20 text-slate-700 dark:text-zinc-200 group-focus:scale-110 group-focus:border-white group-focus:bg-[#18202C] group-focus:text-white dark:group-focus:bg-white dark:group-focus:text-zinc-950 flex items-center justify-center shadow-md"
-                >
-                  <LayoutGrid className="w-7 h-7" />
-                </div>
-                <span className="apps-label w-full text-[13px] font-medium truncate text-center leading-tight text-slate-800 dark:text-zinc-200 group-focus:font-bold">
-                  {tHome.seeAll}
-                </span>
+                {tHome.viewNotice}
               </button>
-            </div>
-          </section>
+            )}
+          </div>
+        )}
 
-          {/* Cuadrícula completa de aplicaciones instaladas */}
-          <section aria-label={tHome.allAppsHeading(allAppsForGrid.length)}>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-                {tHome.allAppsHeading(allAppsForGrid.length)}
-              </h2>
+        {/* Fila rápida de favoritas virtualizada */}
+        <section aria-label={tHome.appsOnlySectionAria} data-apps-over-hero="false">
+          <div className="flex items-center justify-between mb-1">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                {tHome.appsOnlyTitle}
+              </h1>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 mt-0.5">
+                {tHome.appsOnlyHint}
+              </p>
             </div>
+          </div>
+
+          <VirtualHorizontalRow
+            items={appsRowEntries}
+            itemWidth={108}
+            gap={16}
+            overscan={2}
+            rowName="apps"
+            scrollTopTag
+            rowRef={appsRowRef}
+            getKey={(entry) => (entry.kind === 'all-apps' ? 'all-apps' : entry.app.packageName)}
+            renderItem={renderAppsRowEntry}
+          />
+        </section>
+
+        {/* Cuadrícula completa de aplicaciones instaladas */}
+        <section aria-label={tHome.allAppsHeading(allAppsForGrid.length)}>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+              {tHome.allAppsHeading(allAppsForGrid.length)}
+            </h2>
+          </div>
 
           <div
             ref={appsGridRef}
@@ -913,12 +880,12 @@ export const GoogleTvHome = memo(function GoogleTvHome({
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Velo superior ligero al desplazarse: suaviza la salida en el borde superior sin tapar el título de Estrenos */}
+      {/* Velo superior ligero al desplazarse */}
       <div
         ref={topVeilRef}
         aria-hidden="true"
         style={{ opacity: 0, backgroundImage: topVeilGradient }}
-        className="pointer-events-none absolute top-0 left-0 right-0 h-16 z-20 will-change-[opacity]"
+        className="pointer-events-none absolute top-0 left-0 right-0 h-16 z-20"
       />
 
       <div
@@ -928,7 +895,7 @@ export const GoogleTvHome = memo(function GoogleTvHome({
         data-tv-native={isNative ? 'true' : 'false'}
         className="relative z-10 flex-1 overflow-y-auto no-scrollbar pb-14"
       >
-        {/* Fondo ambiental Hero a pantalla completa (100vh) dentro del scroll: ocupa todo el fondo, se desvanece suavemente y acompaña la bajada */}
+        {/* Fondo ambiental Hero a pantalla completa */}
         {activeHero && (
           <div
             ref={heroBgRef}
@@ -937,21 +904,19 @@ export const GoogleTvHome = memo(function GoogleTvHome({
               maskImage: heroMaskGradient,
               WebkitMaskImage: heroMaskGradient,
             }}
-            className="absolute top-0 left-0 right-0 h-screen pointer-events-none overflow-hidden z-0 [contain:strict] will-change-[opacity]"
+            className="absolute top-0 left-0 right-0 h-screen pointer-events-none overflow-hidden z-0 [contain:strict]"
           >
             <HeroBackdropImage
               backdropUrl={activeHero.backdropUrl}
               accentGradient={activeHero.accentGradient}
-              oledMode={oledMode}
             />
 
-            {/* Scrim translúcido puro: sin franjas opacas para evitar cortes visibles */}
+            {/* Scrim translúcido puro */}
             <div
               className="absolute inset-0"
               style={{
-                backgroundImage: oledMode
-                  ? 'linear-gradient(to bottom, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.16) 18%, transparent 34%), linear-gradient(to right, rgba(0, 0, 0, 0.80) 0%, rgba(0, 0, 0, 0.28) 36%, transparent 60%), linear-gradient(to top, rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0.50) 28%, rgba(0, 0, 0, 0.14) 50%, transparent 68%)'
-                  : 'linear-gradient(to bottom, rgba(8, 11, 18, 0.54) 0%, rgba(8, 11, 18, 0.12) 18%, transparent 34%), linear-gradient(to right, rgba(8, 11, 18, 0.72) 0%, rgba(8, 11, 18, 0.24) 36%, transparent 60%), linear-gradient(to top, rgba(8, 11, 18, 0.72) 0%, rgba(8, 11, 18, 0.40) 28%, rgba(8, 11, 18, 0.12) 50%, transparent 68%)',
+                backgroundImage:
+                  'linear-gradient(to bottom, rgba(8, 11, 18, 0.54) 0%, rgba(8, 11, 18, 0.12) 18%, transparent 34%), linear-gradient(to right, rgba(8, 11, 18, 0.72) 0%, rgba(8, 11, 18, 0.24) 36%, transparent 60%), linear-gradient(to top, rgba(8, 11, 18, 0.72) 0%, rgba(8, 11, 18, 0.40) 28%, rgba(8, 11, 18, 0.12) 50%, transparent 68%)',
               }}
             />
           </div>
@@ -986,7 +951,7 @@ export const GoogleTvHome = memo(function GoogleTvHome({
                   }
                 }
               }}
-              className="flex items-end justify-between gap-8 max-w-full scroll-mt-24 outline-none will-change-[opacity]"
+              className="flex items-end justify-between gap-8 max-w-full scroll-mt-24 outline-none"
             >
               <div className="max-w-2xl">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-200/90 mb-2 [text-shadow:0_1px_3px_rgba(0,0,0,0.8)]">
@@ -1040,12 +1005,11 @@ export const GoogleTvHome = memo(function GoogleTvHome({
             </section>
           )}
 
-          {/* 2. Fila distintiva Google TV: "Tus aplicaciones" */}
+          {/* 2. Fila distintiva Google TV virtualizada: "Tus aplicaciones" */}
           <section
             ref={appsSectionRef}
             data-apps-over-hero={activeHero ? 'true' : 'false'}
             aria-label={tHome.yourAppsTitle}
-            className="will-change-[opacity]"
           >
             <div className="flex items-center justify-between mb-1">
               <h2 className="apps-heading font-display text-lg font-semibold text-slate-900 dark:text-white">
@@ -1056,48 +1020,25 @@ export const GoogleTvHome = memo(function GoogleTvHome({
               </span>
             </div>
 
-            <div
-              ref={appsRowRef}
-              data-tv-row="apps"
-              data-tv-scroll-top="true"
-              className="flex items-start gap-4 overflow-x-auto no-scrollbar py-4 px-4 -mx-4"
-            >
-              {circularApps.map((app, index) => (
-                <CircularAppShortcut
-                  key={app.packageName}
-                  app={app}
-                  isInitial={index === 0}
-                  onLaunch={handleCircleLaunch}
-                />
-              ))}
-
-              <button
-                type="button"
-                data-tv-focusable="true"
-                data-tv-focus-wrapper="true"
-                data-tv-id="row-all-apps"
-                onClick={onOpenAllApps}
-                className="group w-[108px] shrink-0 flex flex-col items-center gap-2 py-2 focus:outline-none scroll-my-12"
-              >
-                <div
-                  data-tv-focus-box="true"
-                  className="apps-all-circle tv-focusable w-[84px] h-[84px] lg:w-[88px] lg:h-[88px] rounded-[22px] border-2 bg-slate-900/10 dark:bg-white/10 border-slate-900/15 dark:border-white/20 text-slate-700 dark:text-zinc-200 group-focus:scale-110 group-focus:border-white group-focus:bg-[#18202C] group-focus:text-white dark:group-focus:bg-white dark:group-focus:text-zinc-950 flex items-center justify-center shadow-md"
-                >
-                  <LayoutGrid className="w-7 h-7" />
-                </div>
-                <span className="apps-label w-full text-[13px] font-medium truncate text-center leading-tight text-slate-800 dark:text-zinc-200 group-focus:font-bold">
-                  {tHome.seeAll}
-                </span>
-              </button>
-            </div>
+            <VirtualHorizontalRow
+              items={appsRowEntries}
+              itemWidth={108}
+              gap={16}
+              overscan={2}
+              rowName="apps"
+              scrollTopTag
+              rowRef={appsRowRef}
+              getKey={(entry) => (entry.kind === 'all-apps' ? 'all-apps' : entry.app.packageName)}
+              renderItem={renderAppsRowEntry}
+            />
           </section>
         </div>
 
-        {/* Filas inferiores con revelado gradual por opacidad al bajar */}
+        {/* Filas inferiores virtualizadas con carga diferida de carátulas */}
         <div
           ref={lowerSectionRef}
           style={{ opacity: activeHero && hasMoviesBelow ? 0.9 : 1 }}
-          className="relative z-10 px-12 pt-5 space-y-8 will-change-[opacity]"
+          className="relative z-10 px-12 pt-5 space-y-8"
         >
           {showSuggestions && (
             <MoviesSection

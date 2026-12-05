@@ -7,7 +7,6 @@ import {
   Check,
   ChevronRight,
   CircleUserRound,
-  Contrast,
   Download,
   Globe,
   HdmiPort,
@@ -47,7 +46,6 @@ interface NavaSettingsDrawerProps {
   musicServiceStatus: MusicServiceStatus;
   initialSubPanel?: ActiveSubPanel;
   onUpdateSettings: (patch: Partial<LauncherSettings>) => void;
-  onToggleOledMode?: () => void;
   onOpenAndroidSettings: (section: TvSettingsSection) => void;
   onOpenDefaultLauncher?: () => void;
   onCycleSleepTimer?: () => void;
@@ -75,7 +73,6 @@ export function NavaSettingsDrawer({
   musicServiceStatus,
   initialSubPanel = 'none',
   onUpdateSettings,
-  onToggleOledMode,
   onOpenAndroidSettings,
   onOpenDefaultLauncher,
   onCycleSleepTimer,
@@ -256,11 +253,7 @@ export function NavaSettingsDrawer({
         ? t.featured.timerTitle(sleepTimerMinutes)
         : t.featured.prefsTitle;
 
-  const activeThemeLabel = settings.oledMode
-    ? t.oledCardTitle
-    : settings.themeMode === 'dark'
-      ? t.themeDark
-      : t.themeLight;
+  const activeThemeLabel = settings.themeMode === 'dark' ? t.themeDark : t.themeLight;
 
   const featuredSubtitle = isMaintenanceForced
     ? t.featured.maintenanceSubtitle
@@ -442,53 +435,9 @@ export function NavaSettingsDrawer({
                 <ChevronRight className="w-4 h-4 shrink-0 text-zinc-300 group-focus:text-black" />
               </button>
 
-              </div>
-
-            {/* 3b. Modo OLED activable/desactivable para televisores no-OLED */}
-            <div data-tv-row="quick-oled" className="shrink-0">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={settings.oledMode}
-                data-tv-focusable="true"
-                data-tv-id="quick-oled-btn"
-                onClick={() => {
-                  if (onToggleOledMode) {
-                    onToggleOledMode();
-                  } else {
-                    onUpdateSettings({ oledMode: !settings.oledMode });
-                  }
-                }}
-                className={`tv-focusable group w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-left focus:bg-white focus:text-black focus:border-white focus:scale-[1.02] ${
-                  settings.oledMode
-                    ? 'bg-white/14 border-white/35 text-white'
-                    : 'bg-white/[0.08] border-white/12 text-zinc-100 hover:bg-white/[0.14] hover:border-white/20'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Contrast className="w-4.5 h-4.5 shrink-0 text-zinc-200 group-focus:text-black" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold tracking-tight truncate">
-                      {t.oledCardTitle}
-                    </div>
-                    <div className="text-[11px] text-zinc-400 group-focus:text-zinc-700 truncate">
-                      {t.oledCardSubtitle}
-                    </div>
-                  </div>
-                </div>
-                <span
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 border ${
-                    settings.oledMode
-                      ? 'bg-white text-black border-white group-focus:bg-zinc-900 group-focus:text-white group-focus:border-zinc-900'
-                      : 'bg-white/[0.08] text-zinc-300 border-white/15 group-focus:bg-zinc-200 group-focus:text-zinc-900 group-focus:border-zinc-300'
-                  }`}
-                >
-                  {settings.oledMode ? t.oledOn : t.oledOff}
-                </span>
-              </button>
             </div>
 
-            {/* 3c. Acceso directo para cambiar idioma en cualquier momento */}
+            {/* 3b. Acceso directo para cambiar idioma en cualquier momento */}
             <div data-tv-row="quick-language" className="shrink-0">
               <button
                 type="button"

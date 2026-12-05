@@ -1,19 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Shield } from 'lucide-react';
-import { CreatorAdminPanel } from './components/CreatorAdminPanel';
-import { DefaultLauncherGuideModal } from './components/DefaultLauncherGuideModal';
 import { GoogleTvHome } from './components/GoogleTvHome';
-import { LanguageSetupScreen } from './components/LanguageSetupScreen';
-import { LivePlatformsView } from './components/LivePlatformsView';
-import { MaintenanceNoticeModal } from './components/MaintenanceNoticeModal';
-import { NavaAppsDrawer } from './components/NavaAppsDrawer';
-import { NavaSearchOverlay } from './components/NavaSearchOverlay';
-import { NavaSettingsDrawer } from './components/NavaSettingsDrawer';
 import { NavaTopBar, type TopBarFocusRequest } from './components/NavaTopBar';
-import { AppUpdateModal } from './components/AppUpdateModal';
-import { TvBootIntro } from './components/TvBootIntro';
-import { VoraScreensaver } from './components/VoraScreensaver';
 import {
   BACKGROUND_PRESETS,
   DEFAULT_SETTINGS,
@@ -48,10 +37,42 @@ import {
   startAppUpdateInstall,
   type TvSettingsSection,
 } from './native/launcherBridge';
-import {
-  subscribeToLauncherStatus,
-  testFirestoreConnection,
-} from './services/firebase';
+
+const loadLanguageSetupScreen = () =>
+  import('./components/LanguageSetupScreen').then((m) => ({ default: m.LanguageSetupScreen }));
+
+const CreatorAdminPanel = lazy(() =>
+  import('./components/CreatorAdminPanel').then((m) => ({ default: m.CreatorAdminPanel }))
+);
+const DefaultLauncherGuideModal = lazy(() =>
+  import('./components/DefaultLauncherGuideModal').then((m) => ({
+    default: m.DefaultLauncherGuideModal,
+  }))
+);
+const LanguageSetupScreen = lazy(loadLanguageSetupScreen);
+const LivePlatformsView = lazy(() =>
+  import('./components/LivePlatformsView').then((m) => ({ default: m.LivePlatformsView }))
+);
+const MaintenanceNoticeModal = lazy(() =>
+  import('./components/MaintenanceNoticeModal').then((m) => ({
+    default: m.MaintenanceNoticeModal,
+  }))
+);
+const NavaAppsDrawer = lazy(() =>
+  import('./components/NavaAppsDrawer').then((m) => ({ default: m.NavaAppsDrawer }))
+);
+const NavaSearchOverlay = lazy(() =>
+  import('./components/NavaSearchOverlay').then((m) => ({ default: m.NavaSearchOverlay }))
+);
+const NavaSettingsDrawer = lazy(() =>
+  import('./components/NavaSettingsDrawer').then((m) => ({ default: m.NavaSettingsDrawer }))
+);
+const AppUpdateModal = lazy(() =>
+  import('./components/AppUpdateModal').then((m) => ({ default: m.AppUpdateModal }))
+);
+const VoraScreensaver = lazy(() =>
+  import('./components/VoraScreensaver').then((m) => ({ default: m.VoraScreensaver }))
+);
 import {
   detectDeviceLanguage,
   getLanguageLabel,
@@ -117,7 +138,6 @@ function loadSavedSettings(): LauncherSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
-      oledMode: Boolean(parsed.oledMode),
       language: isValidAppLanguage(parsed.language) ? parsed.language : initialLanguage,
       maintenanceMode: false,
       appsOnlyMode: false,
@@ -145,14 +165,26 @@ function focusFirstHomeAppOrSettings() {
   focusElementById('top-settings');
 }
 
-export default function App() {
+interface AppProps {
+  isBootIntroActive?: boolean;
+}
+
+export default function App({ isBootIntroActive = false }: AppProps) {
   const [settings, setSettings] = useState<LauncherSettings>(loadSavedSettings);
   const [needsLanguageSetup, setNeedsLanguageSetup] = useState<boolean>(
     () => !getSavedLanguagePreference()
   );
   const [activeTab, setActiveTab] = useState<HomeTab>('inicio');
   const [overlay, setOverlay] = useState<LauncherOverlay>('none');
-  const [isBootIntroActive, setIsBootIntroActive] = useState(true);
+  const prevBootIntroActiveRef = useRef(isBootIntroActive);
+  const hasFocusedAfterBootRef = useRef(false);
+
+  // Precargar selector de idioma solo en primer inicio mientras corre la intro
+  useEffect(() => {
+    if (needsLanguageSetup) {
+      void loadLanguageSetupScreen();
+    }
+  }, [needsLanguageSetup]);
   const [apps, setApps] = useState<InstalledApp[]>(() => {
     try {
       const cached = localStorage.getItem('vora_installed_apps_cache');
@@ -281,7 +313,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void refreshMusicServiceStatus();
+    if (!isBootIntroActive) {
+      void refreshMusicServiceStatus();
+    }
     const handleLaunchScreensaver = () => activateScreensaver();
     const handleServiceRefresh = () => {
       void refreshMusicServiceStatus();
@@ -294,7 +328,7 @@ export default function App() {
       window.removeEventListener('voraTvResume', handleServiceRefresh);
       window.removeEventListener('focus', handleServiceRefresh);
     };
-  }, [activateScreensaver, refreshMusicServiceStatus]);
+  }, [isBootIntroActive, activateScreensaver, refreshMusicServiceStatus]);
 
   useEffect(() => {
     if (overlay === 'settings') {
@@ -537,21 +571,17 @@ export default function App() {
 
   const tApp = useMemo(() => getTranslations(settings.language).app, [settings.language]);
 
-  // Sincronizar clase .dark, modo OLED y atributo lang en <html>
+  // Sincronizar clase .dark y atributo lang en <html>
   useEffect(() => {
     const root = document.documentElement;
-    if (settings.oledMode || settings.themeMode === 'dark') {
+    if (settings.themeMode === 'dark') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
-    if (settings.oledMode) {
-      root.dataset.oled = 'true';
-    } else {
-      delete root.dataset.oled;
-    }
+    delete root.dataset.oled;
     root.lang = settings.language;
-  }, [settings.themeMode, settings.oledMode, settings.language]);
+  }, [settings.themeMode, settings.language]);
 
   // Si se activa mantenimiento local o remoto, mostrar cartel obligatorio
   useEffect(() => {
@@ -608,40 +638,69 @@ export default function App() {
     []
   );
 
+  // Cargar apps instaladas con requestAnimationFrame mientras la intro está en marcha
   useEffect(() => {
-    void loadLauncherData(false);
-    void testFirestoreConnection();
-    const unsubscribe = subscribeToLauncherStatus(
-      (status) => {
-        setRemoteStatus(status);
-        const forcedNow = Boolean(status.maintenanceMode);
-        if (forcedNow && !wasMaintenanceForcedRef.current) {
-          wasMaintenanceForcedRef.current = true;
-          setActiveTab('inicio');
-          setTopBarVisible(true);
-          setOverlay((curr) => (curr === 'none' || curr === 'update' ? 'maintenance' : curr));
-        } else if (!forcedNow && wasMaintenanceForcedRef.current) {
-          wasMaintenanceForcedRef.current = false;
-          setOverlay((curr) => (curr === 'maintenance' ? 'none' : curr));
-          void loadLiveCatalog(true);
-        }
-      },
-      undefined,
-      { ignoreInitialMaintenance: true }
-    );
-    return () => {
-      unsubscribe();
-    };
-  }, [loadLauncherData, loadLiveCatalog]);
+    const rafId = window.requestAnimationFrame(() => {
+      void loadLauncherData(false);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [loadLauncherData]);
 
+  // Diferir carga dinámica de Firebase hasta que termine la intro para no frenar el arranque
   useEffect(() => {
-    if (!effectiveAppsOnly && !catalogInitializedRef.current) {
+    if (isBootIntroActive) return;
+
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+    const rafId = window.requestAnimationFrame(() => {
+      void import('./services/firebase').then(
+        ({ subscribeToLauncherStatus, testFirestoreConnection }) => {
+          if (cancelled) return;
+          void testFirestoreConnection();
+          unsubscribe = subscribeToLauncherStatus(
+            (status) => {
+              setRemoteStatus(status);
+              const forcedNow = Boolean(status.maintenanceMode);
+              if (forcedNow && !wasMaintenanceForcedRef.current) {
+                wasMaintenanceForcedRef.current = true;
+                setActiveTab('inicio');
+                setTopBarVisible(true);
+                setOverlay((curr) =>
+                  curr === 'none' || curr === 'update' ? 'maintenance' : curr
+                );
+              } else if (!forcedNow && wasMaintenanceForcedRef.current) {
+                wasMaintenanceForcedRef.current = false;
+                setOverlay((curr) => (curr === 'maintenance' ? 'none' : curr));
+                void loadLiveCatalog(true);
+              }
+            },
+            undefined,
+            { ignoreInitialMaintenance: true }
+          );
+        }
+      );
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      if (unsubscribe) unsubscribe();
+    };
+  }, [isBootIntroActive, loadLiveCatalog, setTopBarVisible]);
+
+  // Diferir catálogo de recomendaciones hasta que termine la intro
+  useEffect(() => {
+    if (isBootIntroActive || effectiveAppsOnly || catalogInitializedRef.current) return;
+    const rafId = window.requestAnimationFrame(() => {
       void loadLiveCatalog(false);
-    }
-  }, [effectiveAppsOnly, loadLiveCatalog]);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isBootIntroActive, effectiveAppsOnly, loadLiveCatalog]);
 
   // Refrescar apps en segundo plano y rotar recomendaciones si cambia el día calendario
   useEffect(() => {
+    if (isBootIntroActive) return;
+
     const refreshOnReturn = () => {
       if (document.visibilityState === 'hidden') return;
       const now = Date.now();
@@ -693,7 +752,14 @@ export default function App() {
       window.removeEventListener('pageshow', refreshOnReturn);
       window.removeEventListener('voraTvResume', refreshOnReturn);
     };
-  }, [effectiveAppsOnly, loadLiveCatalog, loadLauncherData, loadRemoteStatus, settings.updateRepo]);
+  }, [
+    isBootIntroActive,
+    effectiveAppsOnly,
+    loadLiveCatalog,
+    loadLauncherData,
+    loadRemoteStatus,
+    settings.updateRepo,
+  ]);
 
   // Verificación automática al entrar a la app: solo notifica si la versión remota es realmente mayor
   useEffect(() => {
@@ -754,25 +820,33 @@ export default function App() {
         void loadLiveCatalog(false);
       }
       window.requestAnimationFrame(() => {
-        if (focusTargetId) {
-          focusElementById(focusTargetId);
-        } else {
-          focusFirstHomeAppOrSettings();
+        if (focusTargetId && focusElementById(focusTargetId)) {
+          return;
         }
+        focusFirstHomeAppOrSettings();
       });
     },
     [overlay, remoteManifest, effectiveAppsOnly, loadLauncherData, loadLiveCatalog]
   );
 
-  const handleBootIntroComplete = useCallback(() => {
-    suppressLaunchUntilRef.current = performance.now() + 440;
-    setIsBootIntroActive(false);
-    if (!needsLanguageSetup) {
-      window.requestAnimationFrame(() => {
-        focusFirstHomeAppOrSettings();
-      });
+  // Enfocar automáticamente al concluir la intro si no hace falta elegir idioma
+  useEffect(() => {
+    const justFinishedIntro = prevBootIntroActiveRef.current && !isBootIntroActive;
+    prevBootIntroActiveRef.current = isBootIntroActive;
+
+    if (isBootIntroActive) return;
+
+    if (justFinishedIntro || !hasFocusedAfterBootRef.current) {
+      hasFocusedAfterBootRef.current = true;
+      suppressLaunchUntilRef.current = performance.now() + 440;
+      if (!needsLanguageSetup) {
+        const rafId = window.requestAnimationFrame(() => {
+          focusFirstHomeAppOrSettings();
+        });
+        return () => window.cancelAnimationFrame(rafId);
+      }
     }
-  }, [needsLanguageSetup]);
+  }, [isBootIntroActive, needsLanguageSetup]);
 
   const handleCompleteLanguageSetup = useCallback(
     (selectedLanguage: AppLanguage) => {
@@ -796,12 +870,6 @@ export default function App() {
     },
     [updateSettings, showToast]
   );
-
-  const handleToggleOledMode = useCallback(() => {
-    const nextOled = !settings.oledMode;
-    updateSettings({ oledMode: nextOled });
-    showToast(nextOled ? tApp.toast.oledEnabled : tApp.toast.oledDisabled);
-  }, [settings.oledMode, updateSettings, showToast, tApp]);
 
   const handleOpenDefaultLauncher = useCallback(async () => {
     const res = await openDefaultLauncherSettings();
@@ -1076,12 +1144,8 @@ export default function App() {
     appVersion.versionName
   );
 
-  const isOled = Boolean(settings.oledMode);
-  const isLight = !isOled && settings.themeMode === 'light';
+  const isLight = settings.themeMode === 'light';
   const backgroundStyle = useMemo(() => {
-    if (isOled) {
-      return { backgroundColor: '#000000' };
-    }
     return isLight
       ? currentBackground.lightValue.startsWith('#')
         ? { backgroundColor: currentBackground.lightValue }
@@ -1089,7 +1153,7 @@ export default function App() {
       : currentBackground.type === 'solid'
         ? { backgroundColor: currentBackground.value }
         : { backgroundImage: currentBackground.value };
-  }, [isOled, isLight, currentBackground]);
+  }, [isLight, currentBackground]);
 
   const handleLaunchSuggestionCb = useCallback(
     (sug: AppSuggestion) => {
@@ -1115,19 +1179,20 @@ export default function App() {
   }, [loadLiveCatalog]);
 
   const handleToggleTheme = useCallback(() => {
-    updateSettings((prev) => {
-      if (prev.oledMode) {
-        return { oledMode: false, themeMode: 'light' };
-      }
-      return { themeMode: prev.themeMode === 'dark' ? 'light' : 'dark' };
-    });
+    updateSettings((prev) => ({
+      themeMode: prev.themeMode === 'dark' ? 'light' : 'dark',
+    }));
   }, [updateSettings]);
 
   const handleOpenSearch = useCallback(() => setOverlay('search'), []);
   const handleOpenSettings = useCallback(() => setOverlay('settings'), []);
 
   if (showCreatorAdmin) {
-    return <CreatorAdminPanel onExit={() => setShowCreatorAdmin(false)} />;
+    return (
+      <Suspense fallback={<div className="w-screen h-screen bg-[#080A0E]" />}>
+        <CreatorAdminPanel onExit={() => setShowCreatorAdmin(false)} />
+      </Suspense>
+    );
   }
 
   return (
@@ -1173,14 +1238,9 @@ export default function App() {
             isNative={isNative}
             showSuggestions={settings.showSuggestions}
             appsOnlyMode={effectiveAppsOnly}
-            oledMode={isOled}
             maintenanceNotice={isMaintenanceForced ? activeMaintenanceStatus : null}
             heroFadeColor={
-              isOled
-                ? '#000000'
-                : isLight
-                  ? currentBackground.fadeLight
-                  : currentBackground.fadeDark
+              isLight ? currentBackground.fadeLight : currentBackground.fadeDark
             }
             onScrollTopChange={setTopBarVisible}
             onLaunchApp={handleLaunchApp}
@@ -1191,18 +1251,20 @@ export default function App() {
             onRefreshCatalog={handleRefreshCatalogMemo}
           />
         ) : (
-          <LivePlatformsView
-            allApps={apps}
-            favoritePackages={settings.favoritePackages}
-            series={liveCatalog.series}
-            language={settings.language}
-            catalogFeedUrl={settings.catalogFeedUrl}
-            isLoading={isLoadingCatalog}
-            onScrollTopChange={setTopBarVisible}
-            onRefreshFeed={handleRefreshCatalogImmediate}
-            onOpenFeedSettings={handleOpenSettings}
-            onLaunchSuggestion={handleLaunchSuggestionCb}
-          />
+          <Suspense fallback={null}>
+            <LivePlatformsView
+              allApps={apps}
+              favoritePackages={settings.favoritePackages}
+              series={liveCatalog.series}
+              language={settings.language}
+              catalogFeedUrl={settings.catalogFeedUrl}
+              isLoading={isLoadingCatalog}
+              onScrollTopChange={setTopBarVisible}
+              onRefreshFeed={handleRefreshCatalogImmediate}
+              onOpenFeedSettings={handleOpenSettings}
+              onLaunchSuggestion={handleLaunchSuggestionCb}
+            />
+          </Suspense>
         )}
       </div>
 
@@ -1215,11 +1277,10 @@ export default function App() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             style={{
-              background: isOled
-                ? '#000000'
-                : 'radial-gradient(circle at 50% 42%, rgba(28, 39, 62, 0.94) 0%, rgba(7, 10, 16, 0.98) 72%)',
+              background:
+                'radial-gradient(circle at 50% 42%, rgba(28, 39, 62, 0.94) 0%, rgba(7, 10, 16, 0.98) 72%)',
             }}
-            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 pointer-events-none will-change-[opacity]"
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 pointer-events-none"
           >
             {/* Resplandor ambiental estático mediante gradiente radial (cero blur costoso) */}
             <motion.div
@@ -1230,7 +1291,7 @@ export default function App() {
                 background:
                   'radial-gradient(circle, rgba(245, 158, 11, 0.18) 0%, rgba(99, 102, 241, 0.08) 44%, transparent 70%)',
               }}
-              className="absolute w-[420px] h-[420px] rounded-full pointer-events-none will-change-[transform,opacity]"
+              className="absolute w-[420px] h-[420px] rounded-full pointer-events-none"
             />
 
             <motion.div
@@ -1238,7 +1299,7 @@ export default function App() {
               animate={{ scale: 1, y: 0, opacity: 1 }}
               exit={{ scale: 0.96, opacity: 0 }}
               transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-              className="relative flex flex-col items-center gap-5 z-10 px-8 max-w-lg text-center will-change-[transform,opacity]"
+              className="relative flex flex-col items-center gap-5 z-10 px-8 max-w-lg text-center"
             >
               {launchingApp.icon ? (
                 <div className="relative">
@@ -1289,107 +1350,120 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Overlays */}
-      <NavaAppsDrawer
-        isOpen={overlay === 'apps'}
-        language={settings.language}
-        apps={apps}
-        favoritePackages={settings.favoritePackages}
-        showPackageNames={settings.showPackageNames}
-        isLoading={isLoadingApps}
-        isNative={isNative}
-        onRefresh={() => void loadLauncherData()}
-        onLaunchApp={handleLaunchApp}
-        onToggleFavorite={handleToggleFavorite}
-        onClose={() => closeOverlayToHome('row-all-apps')}
-      />
+      {/* Overlays cargados bajo demanda (Code Splitting) */}
+      <Suspense fallback={null}>
+        {overlay === 'apps' && (
+          <NavaAppsDrawer
+            isOpen
+            language={settings.language}
+            apps={apps}
+            favoritePackages={settings.favoritePackages}
+            showPackageNames={settings.showPackageNames}
+            isLoading={isLoadingApps}
+            isNative={isNative}
+            onRefresh={() => void loadLauncherData()}
+            onLaunchApp={handleLaunchApp}
+            onToggleFavorite={handleToggleFavorite}
+            onClose={() => closeOverlayToHome('row-all-apps')}
+          />
+        )}
 
-      <NavaSearchOverlay
-        isOpen={overlay === 'search'}
-        language={settings.language}
-        apps={apps}
-        liveCatalog={liveCatalog}
-        favoritePackages={settings.favoritePackages}
-        appsOnlyMode={effectiveAppsOnly}
-        onLaunchApp={handleLaunchApp}
-        onLaunchSuggestion={handleLaunchSuggestionCb}
-        onClose={() => closeOverlayToHome('top-search')}
-      />
+        {overlay === 'search' && (
+          <NavaSearchOverlay
+            isOpen
+            language={settings.language}
+            apps={apps}
+            liveCatalog={liveCatalog}
+            favoritePackages={settings.favoritePackages}
+            appsOnlyMode={effectiveAppsOnly}
+            onLaunchApp={handleLaunchApp}
+            onLaunchSuggestion={handleLaunchSuggestionCb}
+            onClose={() => closeOverlayToHome('top-search')}
+          />
+        )}
 
-      <NavaSettingsDrawer
-        isOpen={overlay === 'settings'}
-        settings={settings}
-        appVersion={appVersion}
-        isNative={isNative}
-        isMaintenanceForced={isMaintenanceForced}
-        hasAvailableUpdate={hasAvailableUpdate}
-        remoteVersionName={remoteManifest?.versionName}
-        sleepTimerMinutes={sleepTimerMinutes}
-        musicServiceStatus={musicServiceStatus}
-        onUpdateSettings={updateSettings}
-        onToggleOledMode={handleToggleOledMode}
-        onSelectLanguage={handleSelectLanguageFromSettings}
-        onOpenAndroidSettings={(section) => void handleOpenAndroidSettings(section)}
-        onOpenDefaultLauncher={() => void handleOpenDefaultLauncher()}
-        onCycleSleepTimer={handleCycleSleepTimer}
-        onOpenScreensaver={() => {
-          setOverlay('none');
-          activateScreensaver();
-        }}
-        onOpenAccessibilitySettings={() => {
-          void openSpotifyAccessibilitySettings().then((opened) => {
-            if (!opened) {
-              showToast(tApp.toast.accessibilityNativeOnly);
+        {overlay === 'settings' && (
+          <NavaSettingsDrawer
+            isOpen
+            settings={settings}
+            appVersion={appVersion}
+            isNative={isNative}
+            isMaintenanceForced={isMaintenanceForced}
+            hasAvailableUpdate={hasAvailableUpdate}
+            remoteVersionName={remoteManifest?.versionName}
+            sleepTimerMinutes={sleepTimerMinutes}
+            musicServiceStatus={musicServiceStatus}
+            onUpdateSettings={updateSettings}
+            onSelectLanguage={handleSelectLanguageFromSettings}
+            onOpenAndroidSettings={(section) => void handleOpenAndroidSettings(section)}
+            onOpenDefaultLauncher={() => void handleOpenDefaultLauncher()}
+            onCycleSleepTimer={handleCycleSleepTimer}
+            onOpenScreensaver={() => {
+              setOverlay('none');
+              activateScreensaver();
+            }}
+            onOpenAccessibilitySettings={() => {
+              void openSpotifyAccessibilitySettings().then((opened) => {
+                if (!opened) {
+                  showToast(tApp.toast.accessibilityNativeOnly);
+                }
+              });
+            }}
+            onOpenNotificationSettings={() => {
+              void openSpotifyNotificationSettings().then((opened) => {
+                if (!opened) {
+                  showToast(tApp.toast.notificationsNativeOnly);
+                }
+              });
+            }}
+            onOpenUpdateModal={handleOpenUpdateModal}
+            onOpenMaintenanceModal={() => setOverlay('maintenance')}
+            onClose={() => closeOverlayToHome('top-settings')}
+          />
+        )}
+
+        {overlay === 'update' && (
+          <AppUpdateModal
+            isOpen
+            language={settings.language}
+            updateRepo={settings.updateRepo}
+            currentVersion={appVersion}
+            remoteManifest={remoteManifest}
+            status={updateStatus}
+            progress={updateProgress}
+            message={updateMessage}
+            isNative={isNative}
+            onUpdateRepo={(newRepo) => updateSettings({ updateRepo: newRepo })}
+            onCheckAgain={(customRepo) => void runUpdateCheck(customRepo)}
+            onStartDownload={() => void handleStartUpdateDownload()}
+            onOpenUnknownSources={() => void handleOpenAndroidSettings('unknown_sources')}
+            onClose={() => closeOverlayToHome(hasAvailableUpdate ? 'top-update' : 'top-settings')}
+          />
+        )}
+
+        {overlay === 'maintenance' && (
+          <MaintenanceNoticeModal
+            isOpen
+            language={settings.language}
+            status={activeMaintenanceStatus}
+            onAcknowledge={() => closeOverlayToHome()}
+          />
+        )}
+
+        {overlay === 'default_launcher_guide' && (
+          <DefaultLauncherGuideModal
+            isOpen
+            language={settings.language}
+            currentHomePackage={defaultLauncherGuideInfo.currentHomePackage}
+            currentHomeLabel={defaultLauncherGuideInfo.currentHomeLabel}
+            onOpenCurrentLauncherDetails={() =>
+              void handleOpenAndroidSettings('app_details', defaultLauncherGuideInfo.currentHomePackage)
             }
-          });
-        }}
-        onOpenNotificationSettings={() => {
-          void openSpotifyNotificationSettings().then((opened) => {
-            if (!opened) {
-              showToast(tApp.toast.notificationsNativeOnly);
-            }
-          });
-        }}
-        onOpenUpdateModal={handleOpenUpdateModal}
-        onOpenMaintenanceModal={() => setOverlay('maintenance')}
-        onClose={() => closeOverlayToHome('top-settings')}
-      />
-
-      <AppUpdateModal
-        isOpen={overlay === 'update'}
-        language={settings.language}
-        updateRepo={settings.updateRepo}
-        currentVersion={appVersion}
-        remoteManifest={remoteManifest}
-        status={updateStatus}
-        progress={updateProgress}
-        message={updateMessage}
-        isNative={isNative}
-        onUpdateRepo={(newRepo) => updateSettings({ updateRepo: newRepo })}
-        onCheckAgain={(customRepo) => void runUpdateCheck(customRepo)}
-        onStartDownload={() => void handleStartUpdateDownload()}
-        onOpenUnknownSources={() => void handleOpenAndroidSettings('unknown_sources')}
-        onClose={() => closeOverlayToHome(hasAvailableUpdate ? 'top-update' : 'top-settings')}
-      />
-
-      <MaintenanceNoticeModal
-        isOpen={overlay === 'maintenance'}
-        language={settings.language}
-        status={activeMaintenanceStatus}
-        onAcknowledge={() => closeOverlayToHome()}
-      />
-
-      <DefaultLauncherGuideModal
-        isOpen={overlay === 'default_launcher_guide'}
-        language={settings.language}
-        currentHomePackage={defaultLauncherGuideInfo.currentHomePackage}
-        currentHomeLabel={defaultLauncherGuideInfo.currentHomeLabel}
-        onOpenCurrentLauncherDetails={() =>
-          void handleOpenAndroidSettings('app_details', defaultLauncherGuideInfo.currentHomePackage)
-        }
-        onOpenTvAppsSettings={() => void handleOpenAndroidSettings('apps')}
-        onClose={() => closeOverlayToHome('top-settings')}
-      />
+            onOpenTvAppsSettings={() => void handleOpenAndroidSettings('apps')}
+            onClose={() => closeOverlayToHome('top-settings')}
+          />
+        )}
+      </Suspense>
 
       {/* Toast minimalista */}
       <AnimatePresence>
@@ -1408,17 +1482,21 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Salvapantallas VORA TV OS (reemplaza salvapantallas de Google TV) */}
-      <VoraScreensaver
-        isActive={isScreensaverActive}
-        language={settings.language}
-        use24HourClock={settings.use24HourClock}
-        spotify={spotifyNowPlaying}
-        onDismiss={() => setIsScreensaverActive(false)}
-      />
+      {/* Salvapantallas VORA TV OS (cargado bajo demanda al activarse) */}
+      {isScreensaverActive && (
+        <Suspense fallback={null}>
+          <VoraScreensaver
+            isActive
+            language={settings.language}
+            use24HourClock={settings.use24HourClock}
+            spotify={spotifyNowPlaying}
+            onDismiss={() => setIsScreensaverActive(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Botón flotante para el creador en PC (SOLO en navegador web de escritorio, NUNCA en Android TV) */}
-      {!isNative && !needsLanguageSetup && (
+      {!isNative && !needsLanguageSetup && !isBootIntroActive && (
         <button
           type="button"
           onClick={() => setShowCreatorAdmin(true)}
@@ -1431,17 +1509,15 @@ export default function App() {
       )}
 
       {/* Selector de idioma solo en el primer inicio tras la intro */}
-      <LanguageSetupScreen
-        isOpen={!isBootIntroActive && needsLanguageSetup}
-        initialLanguage={settings.language}
-        onSelectLanguage={handleCompleteLanguageSetup}
-      />
-
-      {/* Intro cinematográfica estilo A24 independiente de la carga para no cortarse */}
-      <TvBootIntro
-        isOpen={isBootIntroActive}
-        onComplete={handleBootIntroComplete}
-      />
+      {!isBootIntroActive && needsLanguageSetup && (
+        <Suspense fallback={null}>
+          <LanguageSetupScreen
+            isOpen
+            initialLanguage={settings.language}
+            onSelectLanguage={handleCompleteLanguageSetup}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
