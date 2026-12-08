@@ -24,6 +24,7 @@ public class MainActivity extends BridgeActivity {
 
         try {
             applyKeepScreenOn();
+            ensureWebViewFocus();
             handleScreensaverIntent(getIntent());
 
             // En un Launcher real, el botón Atrás navega dentro de la interfaz TV y nunca cierra el Home
@@ -32,10 +33,14 @@ public class MainActivity extends BridgeActivity {
                 public void handleOnBackPressed() {
                     try {
                         if (getBridge() != null && getBridge().getWebView() != null) {
-                            getBridge().getWebView().evaluateJavascript(
-                                "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'BrowserBack', code: 'BrowserBack', keyCode: 4, bubbles: true, cancelable: true }));",
-                                null
-                            );
+                            getBridge().getWebView().post(() -> {
+                                if (getBridge() != null && getBridge().getWebView() != null) {
+                                    getBridge().getWebView().evaluateJavascript(
+                                        "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'BrowserBack', code: 'BrowserBack', keyCode: 4, bubbles: true, cancelable: true }));",
+                                        null
+                                    );
+                                }
+                            });
                         }
                     } catch (Exception ignored) {
                     }
@@ -48,6 +53,7 @@ public class MainActivity extends BridgeActivity {
                 public void onReceive(Context context, Intent intent) {
                     if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
                         applyKeepScreenOn();
+                        ensureWebViewFocus();
                         dispatchResumeEvent("screen_on");
                     }
                 }
@@ -68,6 +74,7 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         applyKeepScreenOn();
+        ensureWebViewFocus();
         handleScreensaverIntent(intent);
     }
 
@@ -81,6 +88,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         applyKeepScreenOn();
+        ensureWebViewFocus();
         if (hasPausedOnce) {
             hasPausedOnce = false;
             dispatchResumeEvent("app_resume");
@@ -96,6 +104,8 @@ public class MainActivity extends BridgeActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             applyKeepScreenOn();
+            ensureWebViewFocus();
+            dispatchResumeEvent("window_focus");
         }
     }
 
@@ -109,6 +119,25 @@ public class MainActivity extends BridgeActivity {
             screenOnReceiver = null;
         }
         super.onDestroy();
+    }
+
+    private void ensureWebViewFocus() {
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                android.webkit.WebView webView = getBridge().getWebView();
+                webView.post(() -> {
+                    try {
+                        webView.setFocusable(true);
+                        webView.setFocusableInTouchMode(true);
+                        if (!webView.hasFocus()) {
+                            webView.requestFocus();
+                        }
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private void applyKeepScreenOn() {

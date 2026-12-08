@@ -28,6 +28,39 @@ interface NavaTopBarProps {
   onOpenSettings: () => void;
 }
 
+const TopBarClock = memo(function TopBarClock({
+  language,
+  use24HourClock,
+  heroTone,
+}: {
+  language: AppLanguage;
+  use24HourClock: boolean;
+  heroTone: boolean;
+}) {
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const formattedTime = now.toLocaleTimeString(getDateLocale(language), {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: !use24HourClock,
+  });
+
+  return (
+    <span
+      className={`ml-2 font-display text-lg font-semibold tabular-nums whitespace-nowrap shrink-0 ${
+        heroTone ? 'text-white/90' : 'text-zinc-800 dark:text-zinc-200'
+      }`}
+    >
+      {formattedTime}
+    </span>
+  );
+});
+
 export const NavaTopBar = memo(function NavaTopBar({
   activeTab,
   language,
@@ -45,7 +78,6 @@ export const NavaTopBar = memo(function NavaTopBar({
   onOpenUpdate,
   onOpenSettings,
 }: NavaTopBarProps) {
-  const [now, setNow] = useState(() => new Date());
   const [localVisible, setLocalVisible] = useState(isVisible);
   const headerRef = useRef<HTMLElement | null>(null);
   const pendingFocusRef = useRef<TopBarFocusRequest | null>(null);
@@ -58,20 +90,17 @@ export const NavaTopBar = memo(function NavaTopBar({
   useEffect(() => {
     const handleVisibilityEvent = (e: Event) => {
       const next = (e as CustomEvent<boolean>).detail;
-      if (typeof next === 'boolean') {
-        setLocalVisible(next);
+      if (typeof next !== 'boolean') return;
+      if (!next && headerRef.current?.contains(document.activeElement)) {
+        return;
       }
+      setLocalVisible(next);
     };
     window.addEventListener('voraTopBarVisibility', handleVisibilityEvent);
     return () => window.removeEventListener('voraTopBarVisibility', handleVisibilityEvent);
   }, []);
 
   const effectiveVisible = localVisible;
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 10_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     if (!focusRequest || focusRequest.seq === lastHandledSeqRef.current) return;
@@ -99,11 +128,6 @@ export const NavaTopBar = memo(function NavaTopBar({
   }, [effectiveVisible, focusRequest, activeTab]);
 
   const t = getTranslations(language).topBar;
-  const formattedTime = now.toLocaleTimeString(getDateLocale(language), {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: !use24HourClock,
-  });
 
   const tabs: Array<{ id: HomeTab; label: string }> = appsOnlyMode
     ? [
@@ -125,7 +149,7 @@ export const NavaTopBar = memo(function NavaTopBar({
       data-tv-over-dark={heroTone ? 'true' : undefined}
       data-tv-hidden={effectiveVisible ? undefined : 'true'}
       aria-hidden={!effectiveVisible}
-      className={`fixed top-0 left-0 right-0 z-30 flex items-center justify-between gap-8 px-12 pt-5 pb-3.5 transition-transform duration-150 ease-out ${
+      className={`fixed top-0 left-0 right-0 z-30 flex items-center justify-between gap-8 px-12 pt-5 pb-3.5 transition-transform duration-120 ease-out ${
         effectiveVisible
           ? 'translate-y-0 pointer-events-auto'
           : '-translate-y-full pointer-events-none'
@@ -249,13 +273,11 @@ export const NavaTopBar = memo(function NavaTopBar({
           <Settings className="w-4 h-4" />
         </button>
 
-        <span
-          className={`ml-2 font-display text-lg font-semibold tabular-nums whitespace-nowrap shrink-0 ${
-            heroTone ? 'text-white/90' : 'text-zinc-800 dark:text-zinc-200'
-          }`}
-        >
-          {formattedTime}
-        </span>
+        <TopBarClock
+          language={language}
+          use24HourClock={use24HourClock}
+          heroTone={heroTone}
+        />
       </div>
     </header>
   );

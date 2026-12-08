@@ -81,34 +81,14 @@ const HeroBackdropImage = memo(function HeroBackdropImage({
       }}
     >
       {showImage && (
-        <>
-          <img
-            src={backdropUrl}
-            alt=""
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setFailedUrl(backdropUrl || null)}
-            className="w-full h-full object-cover object-center"
-          />
-          <div
-            aria-hidden="true"
-            style={{
-              maskImage:
-                'linear-gradient(to bottom, transparent 48%, rgba(0, 0, 0, 0.72) 72%, #000 100%)',
-              WebkitMaskImage:
-                'linear-gradient(to bottom, transparent 48%, rgba(0, 0, 0, 0.72) 72%, #000 100%)',
-            }}
-            className="absolute inset-0 pointer-events-none overflow-hidden"
-          >
-            <img
-              src={backdropUrl}
-              alt=""
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-center blur-[3.5px] scale-[1.02]"
-            />
-          </div>
-        </>
+        <img
+          src={backdropUrl}
+          alt=""
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setFailedUrl(backdropUrl || null)}
+          className="w-full h-full object-cover object-center"
+        />
       )}
     </div>
   );
@@ -169,7 +149,7 @@ const CircularAppShortcut = memo(function CircularAppShortcut({
     >
       <div
         data-tv-focus-box="true"
-        className="tv-focusable w-[84px] h-[84px] lg:w-[88px] lg:h-[88px] rounded-[22px] overflow-hidden bg-slate-200/85 dark:bg-zinc-800/90 border-2 border-white/30 group-focus:scale-110 group-focus:border-white p-1.5 flex items-center justify-center shadow-sm"
+        className="tv-focusable w-[84px] h-[84px] lg:w-[88px] lg:h-[88px] rounded-[22px] overflow-hidden bg-slate-200/85 dark:bg-zinc-800/90 border-2 border-white/30 group-focus:scale-[1.06] group-focus:border-white p-1.5 flex items-center justify-center"
       >
         <LazyTvImage
           src={app.icon}
@@ -204,7 +184,7 @@ const AppsOnlyGridTile = memo(function AppsOnlyGridTile({
       data-tv-id={`apps-only-${app.packageName}`}
       data-tv-pkg={app.packageName}
       onClick={() => onLaunch(app)}
-      className="tv-focusable group rounded-2xl bg-[#EEF2F7]/85 dark:bg-white/[0.06] border border-slate-900/10 dark:border-white/10 p-3.5 flex flex-col items-center gap-2.5 text-center focus:bg-[#18202C] focus:text-white dark:focus:bg-white dark:focus:text-zinc-950 focus:scale-[1.05] shadow-sm"
+      className="tv-focusable group rounded-2xl bg-[#EEF2F7]/85 dark:bg-white/[0.06] border border-slate-900/10 dark:border-white/10 p-3.5 flex flex-col items-center gap-2.5 text-center focus:bg-[#18202C] focus:text-white dark:focus:bg-white dark:focus:text-zinc-950 focus:scale-[1.05]"
     >
       <div className="w-16 h-16 rounded-2xl overflow-hidden bg-slate-200/85 dark:bg-zinc-800/90 p-1.5 flex items-center justify-center shrink-0">
         <LazyTvImage
@@ -244,7 +224,7 @@ const MoviePosterCard = memo(function MoviePosterCard({
       <div
         data-tv-focus-box="true"
         style={{ background: movie.accentGradient }}
-        className="tv-focusable relative w-[152px] h-[228px] rounded-2xl overflow-hidden bg-slate-300 dark:bg-zinc-900 border border-black/15 dark:border-white/15 group-focus:scale-[1.06]"
+        className="tv-focusable relative w-[152px] h-[228px] rounded-2xl overflow-hidden bg-slate-300 dark:bg-zinc-900 border border-black/15 dark:border-white/15 group-focus:scale-[1.04]"
       >
         <LazyTvImage
           src={movie.posterUrl}
@@ -300,7 +280,7 @@ const SeriesLandscapeCard = memo(function SeriesLandscapeCard({
       <div
         data-tv-focus-box="true"
         style={{ background: show.accentGradient }}
-        className="tv-focusable relative w-[248px] h-[140px] rounded-2xl overflow-hidden bg-slate-300 dark:bg-zinc-900 border border-black/15 dark:border-white/15 group-focus:scale-[1.05]"
+        className="tv-focusable relative w-[248px] h-[140px] rounded-2xl overflow-hidden bg-slate-300 dark:bg-zinc-900 border border-black/15 dark:border-white/15 group-focus:scale-[1.04]"
       >
         <LazyTvImage
           src={landscapeImage}
@@ -330,6 +310,35 @@ const SeriesLandscapeCard = memo(function SeriesLandscapeCard({
   );
 });
 
+function useRowNearViewport(sectionRef: React.RefObject<HTMLElement | null>) {
+  const [near, setNear] = useState(false);
+
+  useEffect(() => {
+    if (near) return;
+    const node = sectionRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (let i = 0; i < entries.length; i++) {
+          if (entries[i].isIntersecting) {
+            setNear(true);
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      { root: null, rootMargin: '280px 0px', threshold: 0.01 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [near, sectionRef]);
+
+  return near;
+}
+
 const MoviesSection = memo(function MoviesSection({
   movies,
   formattedUpdatedTime,
@@ -341,11 +350,13 @@ const MoviesSection = memo(function MoviesSection({
   tHome: LauncherTranslations['home'];
   onLaunchSuggestion: (suggestion: AppSuggestion) => void;
 }) {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const rowNear = useRowNearViewport(sectionRef);
   const visibleMovies = useMemo(() => movies.slice(0, 24), [movies]);
   if (visibleMovies.length === 0) return null;
 
   return (
-    <section className="tv-row-offscreen" aria-label={tHome.moviesTitle}>
+    <section ref={sectionRef} className="tv-row-offscreen" aria-label={tHome.moviesTitle}>
       <div className="flex items-center justify-between mb-2">
         <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
           {tHome.moviesTitle}
@@ -359,13 +370,13 @@ const MoviesSection = memo(function MoviesSection({
         items={visibleMovies}
         itemWidth={152}
         gap={16}
-        overscan={2}
+        overscan={3}
         rowName="movies"
         getKey={(movie) => movie.id}
         renderItem={(movie) => (
           <MoviePosterCard
             movie={movie}
-            eager={false}
+            eager={rowNear}
             onLaunchSuggestion={onLaunchSuggestion}
           />
         )}
@@ -389,10 +400,12 @@ const SeriesSection = memo(function SeriesSection({
   onSelectFilter: (id: string) => void;
   onLaunchSuggestion: (suggestion: AppSuggestion) => void;
 }) {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const rowNear = useRowNearViewport(sectionRef);
   if (filteredSeries.length === 0 && platformFilter === 'all') return null;
 
   return (
-    <section className="tv-row-offscreen" aria-label={tHome.seriesSectionAria}>
+    <section ref={sectionRef} className="tv-row-offscreen" aria-label={tHome.seriesSectionAria}>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-1.5">
         <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
           {tHome.seriesTitle}
@@ -413,7 +426,7 @@ const SeriesSection = memo(function SeriesSection({
                 onClick={() => onSelectFilter(f.id)}
                 className={`tv-focusable px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[#18202C] text-white dark:bg-white dark:text-zinc-950 shadow-sm'
+                    ? 'bg-[#18202C] text-white dark:bg-white dark:text-zinc-950'
                     : 'bg-slate-900/10 dark:bg-white/10 text-slate-700 dark:text-zinc-300'
                 } focus:scale-105`}
               >
@@ -444,13 +457,13 @@ const SeriesSection = memo(function SeriesSection({
           items={filteredSeries}
           itemWidth={248}
           gap={16}
-          overscan={2}
+          overscan={3}
           rowName="series"
           getKey={(show) => show.id}
           renderItem={(show) => (
             <SeriesLandscapeCard
               show={show}
-              eager={false}
+              eager={rowNear}
               onLaunchSuggestion={onLaunchSuggestion}
             />
           )}
@@ -486,8 +499,6 @@ export const GoogleTvHome = memo(function GoogleTvHome({
   const appsGridRef = useRef<HTMLDivElement | null>(null);
   const heroBgRef = useRef<HTMLDivElement | null>(null);
   const heroContentRef = useRef<HTMLElement | null>(null);
-  const appsSectionRef = useRef<HTMLElement | null>(null);
-  const lowerSectionRef = useRef<HTMLDivElement | null>(null);
   const topVeilRef = useRef<HTMLDivElement | null>(null);
   const scrollRafRef = useRef<number>(0);
   const atTopRef = useRef(true);
@@ -619,9 +630,23 @@ export const GoogleTvHome = memo(function GoogleTvHome({
     setPlatformFilter(nextFilter);
   }, []);
 
+  const lastInputAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    const onInput = () => {
+      lastInputAtRef.current = Date.now();
+    };
+    window.addEventListener('keydown', onInput, { passive: true });
+    return () => window.removeEventListener('keydown', onInput);
+  }, []);
+
   useEffect(() => {
     if (appsOnlyMode || spotlightList.length <= 1) return;
     const timer = window.setInterval(() => {
+      const top = scrollRef.current?.scrollTop ?? 0;
+      if (top > 120 || Date.now() - lastInputAtRef.current < 4500) {
+        return;
+      }
       setHeroIdx((prev) => (prev + 1) % spotlightList.length);
     }, 10500);
     return () => window.clearInterval(timer);
@@ -650,8 +675,6 @@ export const GoogleTvHome = memo(function GoogleTvHome({
       if (reducedMotion) {
         if (heroBgRef.current) heroBgRef.current.style.opacity = '1';
         if (heroContentRef.current) heroContentRef.current.style.opacity = '1';
-        if (appsSectionRef.current) appsSectionRef.current.style.opacity = '1';
-        if (lowerSectionRef.current) lowerSectionRef.current.style.opacity = '1';
         return;
       }
 
@@ -660,13 +683,6 @@ export const GoogleTvHome = memo(function GoogleTvHome({
       }
       if (heroContentRef.current) {
         heroContentRef.current.style.opacity = Math.max(0, 1 - top / 180).toFixed(3);
-      }
-      if (appsSectionRef.current) {
-        appsSectionRef.current.style.opacity = Math.max(0, 1 - top / 260).toFixed(3);
-      }
-      if (lowerSectionRef.current && hasMoviesBelow) {
-        const reveal = 0.9 + Math.min(1, top / 90) * 0.1;
-        lowerSectionRef.current.style.opacity = reveal.toFixed(3);
       }
     };
 
@@ -754,7 +770,7 @@ export const GoogleTvHome = memo(function GoogleTvHome({
           >
             <div
               data-tv-focus-box="true"
-              className="apps-all-circle tv-focusable w-[84px] h-[84px] lg:w-[88px] lg:h-[88px] rounded-[22px] border-2 bg-slate-900/10 dark:bg-white/10 border-slate-900/15 dark:border-white/20 text-slate-700 dark:text-zinc-200 group-focus:scale-110 group-focus:border-white group-focus:bg-[#18202C] group-focus:text-white dark:group-focus:bg-white dark:group-focus:text-zinc-950 flex items-center justify-center shadow-md"
+              className="apps-all-circle tv-focusable w-[84px] h-[84px] lg:w-[88px] lg:h-[88px] rounded-[22px] border-2 bg-slate-900/10 dark:bg-white/10 border-slate-900/15 dark:border-white/20 text-slate-700 dark:text-zinc-200 group-focus:scale-[1.06] group-focus:border-white group-focus:bg-[#18202C] group-focus:text-white dark:group-focus:bg-white dark:group-focus:text-zinc-950 flex items-center justify-center"
             >
               <LayoutGrid className="w-7 h-7" />
             </div>
@@ -769,12 +785,20 @@ export const GoogleTvHome = memo(function GoogleTvHome({
         <CircularAppShortcut
           app={entry.app}
           isInitial={index === 0}
-          eager={index < 7}
+          eager
           onLaunch={handleCircleLaunch}
         />
       );
     },
     [handleCircleLaunch, onOpenAllApps, tHome.seeAll]
+  );
+
+  const heroBottomFadeGradient = useMemo(
+    () =>
+      hasMoviesBelow
+        ? `linear-gradient(to bottom, transparent 34%, ${hexToRgba(heroFadeColor, 0.24)} 52%, ${hexToRgba(heroFadeColor, 0.62)} 70%, ${hexToRgba(heroFadeColor, 0.90)} 86%, ${heroFadeColor} 100%)`
+        : `linear-gradient(to bottom, transparent 62%, ${hexToRgba(heroFadeColor, 0.45)} 84%, ${heroFadeColor} 100%)`,
+    [hasMoviesBelow, heroFadeColor]
   );
 
   // MODO SOLO APPS: Sin recomendaciones ni fondos pesados, máxima fluidez en TV
@@ -838,7 +862,7 @@ export const GoogleTvHome = memo(function GoogleTvHome({
             items={appsRowEntries}
             itemWidth={108}
             gap={16}
-            overscan={2}
+            overscan={3}
             rowName="apps"
             scrollTopTag
             rowRef={appsRowRef}
@@ -874,10 +898,6 @@ export const GoogleTvHome = memo(function GoogleTvHome({
     );
   }
 
-  const heroMaskGradient = hasMoviesBelow
-    ? 'linear-gradient(to bottom, #000 0%, #000 36%, rgba(0, 0, 0, 0.86) 54%, rgba(0, 0, 0, 0.50) 70%, rgba(0, 0, 0, 0.18) 84%, rgba(0, 0, 0, 0.04) 94%, transparent 100%)'
-    : 'linear-gradient(to bottom, #000 0%, #000 68%, rgba(0, 0, 0, 0.58) 86%, transparent 100%)';
-
   return (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Velo superior ligero al desplazarse */}
@@ -895,15 +915,11 @@ export const GoogleTvHome = memo(function GoogleTvHome({
         data-tv-native={isNative ? 'true' : 'false'}
         className="relative z-10 flex-1 overflow-y-auto no-scrollbar pb-14"
       >
-        {/* Fondo ambiental Hero a pantalla completa */}
+        {/* Fondo ambiental Hero a pantalla completa con desvanecido directo sin maskImage */}
         {activeHero && (
           <div
             ref={heroBgRef}
             aria-hidden="true"
-            style={{
-              maskImage: heroMaskGradient,
-              WebkitMaskImage: heroMaskGradient,
-            }}
             className="absolute top-0 left-0 right-0 h-screen pointer-events-none overflow-hidden z-0 [contain:strict]"
           >
             <HeroBackdropImage
@@ -916,8 +932,14 @@ export const GoogleTvHome = memo(function GoogleTvHome({
               className="absolute inset-0"
               style={{
                 backgroundImage:
-                  'linear-gradient(to bottom, rgba(8, 11, 18, 0.54) 0%, rgba(8, 11, 18, 0.12) 18%, transparent 34%), linear-gradient(to right, rgba(8, 11, 18, 0.72) 0%, rgba(8, 11, 18, 0.24) 36%, transparent 60%), linear-gradient(to top, rgba(8, 11, 18, 0.72) 0%, rgba(8, 11, 18, 0.40) 28%, rgba(8, 11, 18, 0.12) 50%, transparent 68%)',
+                  'linear-gradient(to bottom, rgba(8, 11, 18, 0.54) 0%, rgba(8, 11, 18, 0.12) 18%, transparent 34%), linear-gradient(to right, rgba(8, 11, 18, 0.72) 0%, rgba(8, 11, 18, 0.24) 36%, transparent 60%)',
               }}
+            />
+
+            {/* Transición limpia hacia las filas inferiores sin máscara offscreen */}
+            <div
+              className="absolute inset-0"
+              style={{ backgroundImage: heroBottomFadeGradient }}
             />
           </div>
         )}
@@ -939,19 +961,20 @@ export const GoogleTvHome = memo(function GoogleTvHome({
               aria-label={tHome.heroSectionAria}
               data-tv-row="hero"
               data-tv-scroll-top="true"
-              tabIndex={0}
               onKeyDown={(e) => {
                 if (spotlightList.length > 1) {
                   if (e.key === 'ArrowLeft') {
                     e.preventDefault();
+                    e.stopPropagation();
                     setHeroIdx((prev) => (prev - 1 + spotlightList.length) % spotlightList.length);
                   } else if (e.key === 'ArrowRight') {
                     e.preventDefault();
+                    e.stopPropagation();
                     setHeroIdx((prev) => (prev + 1) % spotlightList.length);
                   }
                 }
               }}
-              className="flex items-end justify-between gap-8 max-w-full scroll-mt-24 outline-none"
+              className="flex items-end justify-between gap-8 max-w-full scroll-mt-24"
             >
               <div className="max-w-2xl">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-200/90 mb-2 [text-shadow:0_1px_3px_rgba(0,0,0,0.8)]">
@@ -995,7 +1018,7 @@ export const GoogleTvHome = memo(function GoogleTvHome({
                     data-tv-focusable="true"
                     data-tv-id="hero-primary-cta"
                     onClick={handleHeroLaunch}
-                    className="tv-focusable inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-zinc-950 text-sm font-bold focus:bg-amber-400 focus:text-zinc-950 focus:scale-105 whitespace-nowrap shrink-0 shadow-md"
+                    className="tv-focusable inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-zinc-950 text-sm font-bold focus:bg-amber-400 focus:text-zinc-950 focus:scale-105 whitespace-nowrap shrink-0"
                   >
                     <Play className="w-4 h-4 fill-current" />
                     <span>{tHome.watchOn(heroAppName)}</span>
@@ -1007,7 +1030,6 @@ export const GoogleTvHome = memo(function GoogleTvHome({
 
           {/* 2. Fila distintiva Google TV virtualizada: "Tus aplicaciones" */}
           <section
-            ref={appsSectionRef}
             data-apps-over-hero={activeHero ? 'true' : 'false'}
             aria-label={tHome.yourAppsTitle}
           >
@@ -1024,7 +1046,7 @@ export const GoogleTvHome = memo(function GoogleTvHome({
               items={appsRowEntries}
               itemWidth={108}
               gap={16}
-              overscan={2}
+              overscan={3}
               rowName="apps"
               scrollTopTag
               rowRef={appsRowRef}
@@ -1035,11 +1057,7 @@ export const GoogleTvHome = memo(function GoogleTvHome({
         </div>
 
         {/* Filas inferiores virtualizadas con carga diferida de carátulas */}
-        <div
-          ref={lowerSectionRef}
-          style={{ opacity: activeHero && hasMoviesBelow ? 0.9 : 1 }}
-          className="relative z-10 px-12 pt-5 space-y-8"
-        >
+        <div className="relative z-10 px-12 pt-5 space-y-8">
           {showSuggestions && (
             <MoviesSection
               movies={dedupedCatalog.movies}

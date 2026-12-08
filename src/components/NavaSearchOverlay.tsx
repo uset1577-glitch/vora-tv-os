@@ -367,14 +367,14 @@ export function NavaSearchOverlay({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
+          transition={{ duration: 0.11 }}
           className="fixed inset-0 z-50 bg-[#E5E7EB]/98 dark:bg-[#09090B]/97 flex flex-col px-6 md:px-12 pt-6 pb-6"
         >
           <motion.div
-            initial={{ y: -14, opacity: 0 }}
+            initial={{ y: -8, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={{ y: -10, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+            exit={{ y: -6, opacity: 0 }}
+            transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
             className="max-w-[1380px] w-full mx-auto flex flex-col flex-1 min-h-0"
           >
             {/* Barra superior de búsqueda sin activar el teclado de Google */}

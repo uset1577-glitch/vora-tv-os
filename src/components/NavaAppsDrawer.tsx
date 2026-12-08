@@ -90,10 +90,10 @@ export function NavaAppsDrawer({
           role="dialog"
           aria-modal="true"
           aria-label={t.dialogAria}
-          initial={{ opacity: 0, y: 24 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 18 }}
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          exit={{ opacity: 0, y: 8 }}
+          transition={{ duration: 0.13, ease: [0.22, 1, 0.36, 1] }}
           className="fixed inset-0 z-40 bg-[#E5E7EB] dark:bg-[#09090B] flex flex-col px-12 pt-8 pb-8"
         >
           <div data-tv-row="drawer-top" className="flex flex-wrap items-center justify-between gap-4 mb-6 shrink-0">

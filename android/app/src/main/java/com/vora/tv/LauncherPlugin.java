@@ -1055,7 +1055,7 @@ public class LauncherPlugin extends Plugin {
                     }
                 }
                 if (drawable != null) {
-                    iconBase64 = drawableToDataUri(drawable, 128);
+                    iconBase64 = drawableToDataUri(drawable, 96);
                     if (!iconBase64.isEmpty()) {
                         ICON_CACHE.put(pkg, iconBase64);
                     }
@@ -1068,6 +1068,7 @@ public class LauncherPlugin extends Plugin {
         return new AppRecord(pkg, name, iconBase64, isLeanback, isSystem, category);
     }
 
+    @SuppressWarnings("deprecation")
     private String drawableToDataUri(Drawable drawable, int targetSizePx) {
         Bitmap bitmap = null;
         try {
@@ -1093,9 +1094,18 @@ public class LauncherPlugin extends Plugin {
             drawable.draw(canvas);
 
             ByteArrayOutputStream stream = new ByteArrayOutputStream();
-            bitmap.compress(Bitmap.CompressFormat.PNG, 90, stream);
+            Bitmap.CompressFormat fmt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? Bitmap.CompressFormat.WEBP_LOSSY
+                : Bitmap.CompressFormat.WEBP;
+            boolean ok = bitmap.compress(fmt, 82, stream);
+            if (!ok) {
+                stream.reset();
+                bitmap.compress(Bitmap.CompressFormat.PNG, 88, stream);
+                byte[] bytes = stream.toByteArray();
+                return "data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP);
+            }
             byte[] bytes = stream.toByteArray();
-            return "data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP);
+            return "data:image/webp;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP);
         } finally {
             if (bitmap != null && !bitmap.isRecycled()) {
                 bitmap.recycle();

@@ -7,15 +7,15 @@ interface TvBootIntroProps {
 }
 
 const VORA_LETTERS = [
-  { char: 'V', anim: 'vora-intro-glyph-v', delay: '1.30s' },
-  { char: 'O', anim: 'vora-intro-glyph-o', delay: '1.68s' },
-  { char: 'R', anim: 'vora-intro-glyph-r', delay: '2.06s' },
-  { char: 'A', anim: 'vora-intro-glyph-a', delay: '2.44s' },
+  { char: 'V', anim: 'vora-intro-glyph-v', delay: '1.05s' },
+  { char: 'O', anim: 'vora-intro-glyph-o', delay: '1.35s' },
+  { char: 'R', anim: 'vora-intro-glyph-r', delay: '1.65s' },
+  { char: 'A', anim: 'vora-intro-glyph-a', delay: '1.95s' },
 ] as const;
 
 const SAFE_SYNC_DELAY_MS = 300;
-const TOTAL_INTRO_DURATION_MS = 6200;
-const MIN_MANUAL_SKIP_MS = 2000;
+const TOTAL_INTRO_DURATION_MS = 5000;
+const MIN_MANUAL_SKIP_MS = 1800;
 
 export const TvBootIntro = memo(function TvBootIntro({
   isOpen,
@@ -24,7 +24,7 @@ export const TvBootIntro = memo(function TvBootIntro({
 }: TvBootIntroProps) {
   const [timelineActive, setTimelineActive] = useState(false);
   const overlayRef = useRef<HTMLDivElement | null>(null);
-  const blurLayerRef = useRef<HTMLDivElement | null>(null);
+  const auraLayerRef = useRef<HTMLDivElement | null>(null);
   const onStartedRef = useRef(onStarted);
   onStartedRef.current = onStarted;
   const onCompleteRef = useRef(onComplete);
@@ -36,10 +36,9 @@ export const TvBootIntro = memo(function TvBootIntro({
     if (completedRef.current) return;
     completedRef.current = true;
 
-    // Liberación explícita de GPU: eliminar capas backdrop-filter/blur antes de desmontar la intro
-    if (blurLayerRef.current?.isConnected) {
-      blurLayerRef.current.remove();
-      blurLayerRef.current = null;
+    if (auraLayerRef.current?.isConnected) {
+      auraLayerRef.current.remove();
+      auraLayerRef.current = null;
     }
     if (overlayRef.current) {
       const gpuLayers = overlayRef.current.querySelectorAll('[data-vora-intro-gpu="true"]');
@@ -83,7 +82,7 @@ export const TvBootIntro = memo(function TvBootIntro({
             startedAtRef.current = performance.now();
             setTimelineActive(true);
             onStartedRef.current?.();
-            fallbackTimer = window.setTimeout(finishIntro, TOTAL_INTRO_DURATION_MS + 160);
+            fallbackTimer = window.setTimeout(finishIntro, TOTAL_INTRO_DURATION_MS + 140);
           });
         });
       }, SAFE_SYNC_DELAY_MS);
@@ -147,22 +146,22 @@ export const TvBootIntro = memo(function TvBootIntro({
       style={
         timelineActive
           ? {
-              animation: 'vora-intro-overlay 6.2s cubic-bezier(0.22, 1, 0.36, 1) 0s 1 both',
+              contain: 'strict',
+              willChange: 'opacity',
+              animation: 'vora-intro-overlay 5.0s cubic-bezier(0.22, 1, 0.36, 1) 0s 1 both',
             }
-          : { opacity: 1 }
+          : { opacity: 1, contain: 'strict' }
       }
-      className="fixed inset-0 z-[100] bg-black flex flex-col items-center justify-center px-8 overflow-hidden select-none cursor-default will-change-[opacity]"
+      className="fixed inset-0 z-[100] bg-black flex flex-col items-center justify-center px-8 overflow-hidden select-none cursor-default"
     >
-      {/* Capa atmosférica sutil con backdrop-filter de la intro (se elimina del DOM al finalizar) */}
+      {/* Aura radial ligera (cero backdrop-filter blur que trabe la GPU del TV) */}
       <div
-        ref={blurLayerRef}
+        ref={auraLayerRef}
         data-vora-intro-gpu="true"
         aria-hidden="true"
         style={{
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
           background:
-            'radial-gradient(circle at 50% 48%, rgba(245, 158, 11, 0.06) 0%, rgba(34, 211, 238, 0.03) 34%, transparent 66%)',
+            'radial-gradient(circle at 50% 48%, rgba(245, 158, 11, 0.07) 0%, rgba(34, 211, 238, 0.03) 34%, transparent 62%)',
         }}
         className="absolute inset-0 pointer-events-none"
       />
@@ -172,15 +171,14 @@ export const TvBootIntro = memo(function TvBootIntro({
         style={
           timelineActive
             ? {
-                animation: 'vora-intro-stage 6.2s cubic-bezier(0.22, 1, 0.36, 1) 0s 1 both',
+                animation: 'vora-intro-stage 5.0s cubic-bezier(0.22, 1, 0.36, 1) 0s 1 both',
               }
             : { opacity: 0 }
         }
         className="relative flex flex-col items-center justify-center text-center will-change-[transform,opacity]"
       >
-        {/* Monograma geométrico VORA dibujado con ritmo pausado y ligera separación cromática */}
+        {/* Monograma geométrico VORA 100% compositor GPU (solo transform y opacity, cero stroke-dashoffset ni blend-mode) */}
         <div className="relative w-20 h-20 flex items-center justify-center">
-          {/* Capa cromática izquierda (cian sutil) */}
           <svg
             viewBox="0 0 36 36"
             fill="none"
@@ -190,11 +188,11 @@ export const TvBootIntro = memo(function TvBootIntro({
               timelineActive
                 ? {
                     animation:
-                      'vora-intro-chroma-l 2.8s cubic-bezier(0.22, 1, 0.36, 1) 1.05s 1 both',
+                      'vora-intro-chroma-l 2.2s cubic-bezier(0.22, 1, 0.36, 1) 0.85s 1 both',
                   }
                 : { opacity: 0 }
             }
-            className="absolute inset-0 w-20 h-20 text-cyan-400 mix-blend-screen pointer-events-none will-change-[transform,opacity]"
+            className="absolute inset-0 w-20 h-20 text-cyan-400 pointer-events-none"
           >
             <path
               d="M5.5 10L18 27.5L30.5 10"
@@ -205,7 +203,6 @@ export const TvBootIntro = memo(function TvBootIntro({
             />
           </svg>
 
-          {/* Capa cromática derecha (coral sutil) */}
           <svg
             viewBox="0 0 36 36"
             fill="none"
@@ -215,11 +212,11 @@ export const TvBootIntro = memo(function TvBootIntro({
               timelineActive
                 ? {
                     animation:
-                      'vora-intro-chroma-r 2.8s cubic-bezier(0.22, 1, 0.36, 1) 1.05s 1 both',
+                      'vora-intro-chroma-r 2.2s cubic-bezier(0.22, 1, 0.36, 1) 0.85s 1 both',
                   }
                 : { opacity: 0 }
             }
-            className="absolute inset-0 w-20 h-20 text-rose-400 mix-blend-screen pointer-events-none will-change-[transform,opacity]"
+            className="absolute inset-0 w-20 h-20 text-rose-400 pointer-events-none"
           >
             <path
               d="M5.5 10L18 27.5L30.5 10"
@@ -230,7 +227,6 @@ export const TvBootIntro = memo(function TvBootIntro({
             />
           </svg>
 
-          {/* Trazo principal blanco puro + acento limpio de color hacia el final */}
           <svg
             viewBox="0 0 36 36"
             fill="none"
@@ -238,79 +234,87 @@ export const TvBootIntro = memo(function TvBootIntro({
             className="relative w-20 h-20 text-white"
             aria-hidden="true"
           >
-            <path
-              d="M5.5 10L18 27.5"
-              pathLength={100}
-              strokeDasharray="100"
-              strokeWidth="2.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              stroke="currentColor"
+            <g
               style={
                 timelineActive
                   ? {
+                      transformOrigin: '18px 27.5px',
                       animation:
-                        'vora-intro-stroke 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.45s 1 both',
+                        'vora-intro-arm-l 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.35s 1 both',
                     }
-                  : { strokeDashoffset: 100, opacity: 0 }
+                  : { opacity: 0 }
               }
-            />
-            <path
-              d="M30.5 10L18 27.5"
-              pathLength={100}
-              strokeDasharray="100"
-              strokeWidth="2.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              stroke="currentColor"
+            >
+              <path
+                d="M5.5 10L18 27.5"
+                strokeWidth="2.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                stroke="currentColor"
+              />
+            </g>
+            <g
               style={
                 timelineActive
                   ? {
+                      transformOrigin: '18px 27.5px',
                       animation:
-                        'vora-intro-stroke 1.15s cubic-bezier(0.22, 1, 0.36, 1) 1.0s 1 both',
+                        'vora-intro-arm-r 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.80s 1 both',
                     }
-                  : { strokeDashoffset: 100, opacity: 0 }
+                  : { opacity: 0 }
               }
-            />
-            <path
-              d="M11.5 10L18 19.2L24.5 10"
-              pathLength={100}
-              strokeDasharray="100"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              stroke="currentColor"
-              strokeOpacity="0.46"
+            >
+              <path
+                d="M30.5 10L18 27.5"
+                strokeWidth="2.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                stroke="currentColor"
+              />
+            </g>
+            <g
               style={
                 timelineActive
                   ? {
+                      transformOrigin: '18px 19.2px',
                       animation:
-                        'vora-intro-stroke 1.1s cubic-bezier(0.22, 1, 0.36, 1) 1.65s 1 both',
+                        'vora-intro-arm-inner 0.9s cubic-bezier(0.22, 1, 0.36, 1) 1.30s 1 both',
                     }
-                  : { strokeDashoffset: 100, opacity: 0 }
+                  : { opacity: 0 }
               }
-            />
-            <path
-              d="M11.5 10L18 19.2L24.5 10"
-              pathLength={100}
-              strokeDasharray="100"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              stroke="#F59E0B"
+            >
+              <path
+                d="M11.5 10L18 19.2L24.5 10"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                stroke="currentColor"
+                strokeOpacity="0.48"
+              />
+            </g>
+            <g
               style={
                 timelineActive
                   ? {
+                      transformOrigin: '18px 19.2px',
                       animation:
-                        'vora-intro-amber-stroke 1.3s cubic-bezier(0.22, 1, 0.36, 1) 3.85s 1 both',
+                        'vora-intro-amber-glow 1.1s cubic-bezier(0.22, 1, 0.36, 1) 3.05s 1 both',
                     }
-                  : { strokeDashoffset: 100, opacity: 0 }
+                  : { opacity: 0 }
               }
-            />
+            >
+              <path
+                d="M11.5 10L18 19.2L24.5 10"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                stroke="#F59E0B"
+              />
+            </g>
           </svg>
         </div>
 
-        {/* Logotipo VORA TV OS con aparición geométrica tranquila por partes y micro-separación cromática */}
+        {/* Logotipo VORA TV OS limpio en GPU */}
         <div className="relative mt-5 flex items-center gap-3.5">
           <div
             aria-hidden="true"
@@ -318,11 +322,11 @@ export const TvBootIntro = memo(function TvBootIntro({
               timelineActive
                 ? {
                     animation:
-                      'vora-intro-chroma-l 2.45s cubic-bezier(0.22, 1, 0.36, 1) 1.45s 1 both',
+                      'vora-intro-chroma-l 2.0s cubic-bezier(0.22, 1, 0.36, 1) 1.15s 1 both',
                   }
                 : { opacity: 0 }
             }
-            className="absolute inset-0 flex items-center justify-center gap-3.5 text-cyan-400 mix-blend-screen pointer-events-none will-change-[transform,opacity]"
+            className="absolute inset-0 flex items-center justify-center gap-3.5 text-cyan-400 pointer-events-none"
           >
             <span className="font-display text-4xl sm:text-5xl font-bold tracking-[0.22em]">
               VORA
@@ -339,11 +343,11 @@ export const TvBootIntro = memo(function TvBootIntro({
               timelineActive
                 ? {
                     animation:
-                      'vora-intro-chroma-r 2.45s cubic-bezier(0.22, 1, 0.36, 1) 1.45s 1 both',
+                      'vora-intro-chroma-r 2.0s cubic-bezier(0.22, 1, 0.36, 1) 1.15s 1 both',
                   }
                 : { opacity: 0 }
             }
-            className="absolute inset-0 flex items-center justify-center gap-3.5 text-rose-400 mix-blend-screen pointer-events-none will-change-[transform,opacity]"
+            className="absolute inset-0 flex items-center justify-center gap-3.5 text-rose-400 pointer-events-none"
           >
             <span className="font-display text-4xl sm:text-5xl font-bold tracking-[0.22em]">
               VORA
@@ -361,11 +365,11 @@ export const TvBootIntro = memo(function TvBootIntro({
                   style={
                     timelineActive
                       ? {
-                          animation: `${letter.anim} 1.05s cubic-bezier(0.22, 1, 0.36, 1) ${letter.delay} 1 both`,
+                          animation: `${letter.anim} 0.85s cubic-bezier(0.22, 1, 0.36, 1) ${letter.delay} 1 both`,
                         }
                       : { opacity: 0 }
                   }
-                  className="inline-block will-change-[transform,opacity]"
+                  className="inline-block"
                 >
                   {letter.char}
                 </span>
@@ -379,11 +383,11 @@ export const TvBootIntro = memo(function TvBootIntro({
               timelineActive
                 ? {
                     animation:
-                      'vora-intro-divider 0.8s cubic-bezier(0.22, 1, 0.36, 1) 2.95s 1 both',
+                      'vora-intro-divider 0.65s cubic-bezier(0.22, 1, 0.36, 1) 2.35s 1 both',
                   }
                 : { opacity: 0 }
             }
-            className="w-px h-6 bg-white/30 origin-center will-change-[transform,opacity]"
+            className="w-px h-6 bg-white/30 origin-center"
           />
 
           <span className="relative inline-block overflow-hidden">
@@ -392,11 +396,11 @@ export const TvBootIntro = memo(function TvBootIntro({
                 timelineActive
                   ? {
                       animation:
-                        'vora-intro-tvos 1.05s cubic-bezier(0.22, 1, 0.36, 1) 3.20s 1 both',
+                        'vora-intro-tvos 0.85s cubic-bezier(0.22, 1, 0.36, 1) 2.55s 1 both',
                     }
                   : { opacity: 0 }
               }
-              className="inline-block font-display text-lg sm:text-xl font-medium tracking-[0.26em] text-zinc-300 will-change-[transform,opacity]"
+              className="inline-block font-display text-lg sm:text-xl font-medium tracking-[0.26em] text-zinc-300"
             >
               TV OS
             </span>
@@ -406,11 +410,11 @@ export const TvBootIntro = memo(function TvBootIntro({
                 timelineActive
                   ? {
                       animation:
-                        'vora-intro-tvos-accent 1.3s cubic-bezier(0.22, 1, 0.36, 1) 3.85s 1 both',
+                        'vora-intro-tvos-accent 1.1s cubic-bezier(0.22, 1, 0.36, 1) 3.05s 1 both',
                     }
                   : { opacity: 0 }
               }
-              className="absolute inset-0 inline-block font-display text-lg sm:text-xl font-medium tracking-[0.26em] text-amber-400 pointer-events-none will-change-[opacity]"
+              className="absolute inset-0 inline-block font-display text-lg sm:text-xl font-medium tracking-[0.26em] text-amber-400 pointer-events-none"
             >
               TV OS
             </span>
@@ -424,7 +428,7 @@ export const TvBootIntro = memo(function TvBootIntro({
               timelineActive
                 ? {
                     animation:
-                      'vora-intro-bar 1.3s cubic-bezier(0.22, 1, 0.36, 1) 3.85s 1 both',
+                      'vora-intro-bar 1.1s cubic-bezier(0.22, 1, 0.36, 1) 3.05s 1 both',
                     backgroundImage:
                       'linear-gradient(90deg, #22D3EE 0%, #F59E0B 52%, #FB7185 100%)',
                   }
@@ -434,7 +438,7 @@ export const TvBootIntro = memo(function TvBootIntro({
                       'linear-gradient(90deg, #22D3EE 0%, #F59E0B 52%, #FB7185 100%)',
                   }
             }
-            className="w-full h-full origin-left will-change-[transform,opacity]"
+            className="w-full h-full origin-left"
           />
         </div>
       </div>

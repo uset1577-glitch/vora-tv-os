@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Accessibility,
@@ -97,6 +97,9 @@ export function NavaSettingsDrawer({
     return () => window.clearInterval(timer);
   }, [isOpen]);
 
+  const initialLangOnOpenRef = useRef(settings.language);
+  initialLangOnOpenRef.current = settings.language;
+
   useEffect(() => {
     if (isOpen) {
       setSubPanel(initialSubPanel);
@@ -106,7 +109,7 @@ export function NavaSettingsDrawer({
         } else if (initialSubPanel === 'notifications') {
           focusElementById('quick-notif-update');
         } else if (initialSubPanel === 'language') {
-          focusElementById(`quick-lang-${settings.language}`);
+          focusElementById(`quick-lang-${initialLangOnOpenRef.current}`);
         } else {
           focusElementById('quick-screensaver');
         }
@@ -114,7 +117,7 @@ export function NavaSettingsDrawer({
     } else {
       setSubPanel('none');
     }
-  }, [isOpen, initialSubPanel, settings.language]);
+  }, [isOpen, initialSubPanel]);
 
   useSpatialNavigation({
     enabled: isOpen,

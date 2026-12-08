@@ -69,7 +69,7 @@ function getRowItemsFast(rowEl: HTMLElement): HTMLElement[] {
   const items: HTMLElement[] = [];
   for (let i = 0; i < nodes.length; i++) {
     const el = nodes[i];
-    if (!isElementDisabledOrHidden(el)) {
+    if (!isElementDisabledOrHidden(el) && !isHiddenByAncestors(el)) {
       items.push(el);
     }
   }
@@ -361,12 +361,14 @@ function restoreRowFocus(
     return pickClosestHorizontally(pool, fallbackCenterX, rectCache);
   }
 
+  const isVirtualized = rowEl.dataset.tvVirtualized === 'true';
+
   if (saved) {
     if (saved.tvId) {
       const byId = items.find((el) => el.dataset.tvId === saved.tvId);
       if (byId && getRect(byId, rectCache).width > 0) return byId;
     }
-    if (saved.index >= 0) {
+    if (!isVirtualized && saved.index >= 0) {
       const byIndex = items[Math.min(saved.index, items.length - 1)];
       if (byIndex && getRect(byIndex, rectCache).width > 0) return byIndex;
     }
@@ -700,8 +702,8 @@ function animateContainerAxis(
     existing.rafId = 0;
   }
 
-  // Transiciones rápidas y fluidas (~105-170 ms) para que el desvanecido al bajar sea suave sin retrasos
-  const duration = axis === 'top' ? (wasAnimating ? 105 : 170) : wasAnimating ? 72 : 92;
+  // Transiciones rápidas y fluidas (~80-135 ms) para TV sin sensación pesada
+  const duration = axis === 'top' ? (wasAnimating ? 85 : 135) : wasAnimating ? 58 : 78;
   const now = performance.now();
 
   const anim: AxisScrollAnim = existing || {
@@ -887,8 +889,9 @@ function applyScrollPlan(plan: ScrollPlan, instant = false) {
 }
 
 export function focusElementById(id: string): boolean {
-  const el = document.querySelector<HTMLElement>(`[data-tv-id="${id}"]`);
-  if (el && !isHiddenByAncestors(el)) {
+  const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id;
+  const el = document.querySelector<HTMLElement>(`[data-tv-id="${escapedId}"]`);
+  if (el && !isHiddenByAncestors(el) && isLayoutVisible(el)) {
     const plan = computeScrollPlan(el);
     applyScrollPlan(plan, false);
     el.focus({ preventScroll: true });
@@ -1004,7 +1007,7 @@ export function useSpatialNavigation({
       next.focus({ preventScroll: true });
     };
 
-    const restoreAfterDomChange = () => {
+    const restoreAfterDomChange = (): HTMLElement | null => {
       const rectCache = new Map<HTMLElement, DOMRect>();
       const active = document.activeElement as HTMLElement | null;
       if (
@@ -1012,21 +1015,24 @@ export function useSpatialNavigation({
         active !== document.body &&
         active.isConnected &&
         active.dataset.tvFocusable === 'true' &&
+        isLayoutVisible(active) &&
         isVisibleFocusable(active, rectCache)
       ) {
-        return;
+        return active;
       }
 
       if (lastRememberedIdRef.current) {
         const root: ParentNode = scopeSelector
           ? document.querySelector(scopeSelector) || document
           : document;
-        const byId = root.querySelector<HTMLElement>(
-          `[data-tv-id="${lastRememberedIdRef.current}"]`
-        );
+        const escaped =
+          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(lastRememberedIdRef.current)
+            : lastRememberedIdRef.current;
+        const byId = root.querySelector<HTMLElement>(`[data-tv-id="${escaped}"]`);
         if (byId && isLayoutVisible(byId) && isVisibleFocusable(byId, rectCache)) {
           navigateToTarget(byId, undefined, rectCache);
-          return;
+          return byId;
         }
       }
 
@@ -1052,67 +1058,119 @@ export function useSpatialNavigation({
             );
             if (restored) {
               navigateToTarget(restored, items, rectCache);
-              return;
+              return restored;
             }
           }
         }
       }
 
       const candidates = getFocusableElements(scopeSelector, rectCache);
-      if (candidates.length === 0) return;
+      if (candidates.length === 0) return null;
       const preferred =
         candidates.find((c) => c.dataset.tvInitial === 'true') || candidates[0];
       navigateToTarget(preferred, undefined, rectCache);
+      return preferred;
     };
 
-    const ensureFocus = () => {
+    const ensureFocus = (): HTMLElement | null => {
       const active = document.activeElement as HTMLElement | null;
       if (
         active &&
         active !== document.body &&
         active.isConnected &&
         active.dataset.tvFocusable === 'true' &&
+        isLayoutVisible(active) &&
         isVisibleFocusable(active)
       ) {
         if (lastRememberedElRef.current !== active) {
           rememberTarget(active);
         }
-        return;
+        return active;
       }
-      restoreAfterDomChange();
+      return restoreAfterDomChange();
     };
 
-    const rafId = window.requestAnimationFrame(ensureFocus);
+    const rafId = window.requestAnimationFrame(() => {
+      ensureFocus();
+    });
     let mutationRafId = 0;
+    let focusRecoveryRafId = 0;
+    let focusRecoveryTimerId = 0;
 
-    const scopeRoot = scopeSelector
-      ? document.querySelector(scopeSelector) || document.body
-      : document.body;
+    const getScopeRoot = () =>
+      scopeSelector ? document.querySelector(scopeSelector) || document.body : document.body;
+
+    const initialScopeRoot = getScopeRoot();
+
+    const hasValidScopedFocus = () => {
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || active === document.body || !active.isConnected) return false;
+      if (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') return true;
+      if (active.dataset.tvFocusable !== 'true') return false;
+      const scopeRoot = getScopeRoot();
+      if (scopeRoot !== document.body && !scopeRoot.contains(active)) return false;
+      return isLayoutVisible(active) && isVisibleFocusable(active);
+    };
+
+    const scheduleFocusRecovery = () => {
+      if (!focusRecoveryRafId) {
+        focusRecoveryRafId = window.requestAnimationFrame(() => {
+          focusRecoveryRafId = 0;
+          if (!hasValidScopedFocus()) {
+            restoreAfterDomChange();
+          }
+        });
+      }
+      if (focusRecoveryTimerId) {
+        window.clearTimeout(focusRecoveryTimerId);
+      }
+      focusRecoveryTimerId = window.setTimeout(() => {
+        focusRecoveryTimerId = 0;
+        if (!hasValidScopedFocus()) {
+          restoreAfterDomChange();
+        }
+      }, 80);
+    };
 
     const observer =
-      typeof MutationObserver !== 'undefined' && scopeRoot
+      typeof MutationObserver !== 'undefined' && initialScopeRoot
         ? new MutationObserver(() => {
-            const active = document.activeElement as HTMLElement | null;
-            if (
-              active &&
-              active !== document.body &&
-              active.isConnected &&
-              scopeRoot.contains(active)
-            ) {
+            if (hasValidScopedFocus()) {
               return;
             }
             if (mutationRafId) return;
             mutationRafId = window.requestAnimationFrame(() => {
               mutationRafId = 0;
-              restoreAfterDomChange();
+              if (!hasValidScopedFocus()) {
+                restoreAfterDomChange();
+              }
             });
           })
         : null;
 
-    observer?.observe(scopeRoot, { childList: true, subtree: true });
+    observer?.observe(initialScopeRoot, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled', 'aria-disabled', 'aria-hidden', 'data-tv-hidden', 'tabindex'],
+    });
 
     const handlePointerDown = () => {
       lastPointerDownAtRef.current = Date.now();
+    };
+
+    const handleFocusOut = (e: FocusEvent) => {
+      const nextTarget = e.relatedTarget as HTMLElement | null;
+      if (
+        nextTarget &&
+        (nextTarget.tagName === 'INPUT' || nextTarget.tagName === 'TEXTAREA')
+      ) {
+        return;
+      }
+      const scopeRoot = getScopeRoot();
+      if (!nextTarget || (scopeRoot !== document.body && !scopeRoot.contains(nextTarget))) {
+        scheduleFocusRecovery();
+      }
     };
 
     const handleFocusIn = (e: FocusEvent) => {
@@ -1182,6 +1240,12 @@ export function useSpatialNavigation({
       if (direction) {
         e.preventDefault();
         e.stopPropagation();
+        if (!hasValidScopedFocus()) {
+          const recovered = restoreAfterDomChange();
+          if (recovered) {
+            return;
+          }
+        }
         const rectCache = new Map<HTMLElement, DOMRect>();
         const activeRow = active?.closest<HTMLElement>('[data-tv-row]');
         const activeIsGrid = activeRow?.dataset.tvRowType === 'grid';
@@ -1305,15 +1369,31 @@ export function useSpatialNavigation({
       }
     };
 
+    const handleVisibilityRecover = () => {
+      if (document.visibilityState === 'visible') {
+        scheduleFocusRecovery();
+      }
+    };
+
     document.addEventListener('pointerdown', handlePointerDown, { passive: true });
     document.addEventListener('focusin', handleFocusIn);
+    document.addEventListener('focusout', handleFocusOut);
+    document.addEventListener('visibilitychange', handleVisibilityRecover);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', scheduleFocusRecovery);
+    window.addEventListener('voraTvResume', scheduleFocusRecovery);
     return () => {
       window.cancelAnimationFrame(rafId);
       if (mutationRafId) {
         window.cancelAnimationFrame(mutationRafId);
+      }
+      if (focusRecoveryRafId) {
+        window.cancelAnimationFrame(focusRecoveryRafId);
+      }
+      if (focusRecoveryTimerId) {
+        window.clearTimeout(focusRecoveryTimerId);
       }
       observer?.disconnect();
       if (longPressTimerRef.current) {
@@ -1324,9 +1404,13 @@ export function useSpatialNavigation({
       longPressTriggeredRef.current = false;
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('focusin', handleFocusIn);
+      document.removeEventListener('focusout', handleFocusOut);
+      document.removeEventListener('visibilitychange', handleVisibilityRecover);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', scheduleFocusRecovery);
+      window.removeEventListener('voraTvResume', scheduleFocusRecovery);
       lastRememberedElRef.current = null;
       gridPreferredXRef.current = null;
     };

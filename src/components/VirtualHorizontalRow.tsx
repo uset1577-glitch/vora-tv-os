@@ -114,9 +114,14 @@ export function VirtualHorizontalRow<T>({
     [containerRef, items.length, overscan, paddingX, stride]
   );
 
+  const blurRafRef = useRef(0);
+
   useEffect(() => {
+    if (focusedIndexRef.current !== null && focusedIndexRef.current >= items.length) {
+      focusedIndexRef.current = items.length > 0 ? items.length - 1 : null;
+    }
     syncRange();
-  }, [syncRange]);
+  }, [items.length, syncRange]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -156,6 +161,10 @@ export function VirtualHorizontalRow<T>({
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
       }
+      if (blurRafRef.current) {
+        window.cancelAnimationFrame(blurRafRef.current);
+        blurRafRef.current = 0;
+      }
     };
   }, [containerRef, syncRange]);
 
@@ -178,8 +187,13 @@ export function VirtualHorizontalRow<T>({
     <div
       ref={containerRef}
       data-tv-row={rowName}
+      data-tv-virtualized="true"
       data-tv-scroll-top={scrollTopTag ? 'true' : undefined}
       onFocusCapture={(e) => {
+        if (blurRafRef.current) {
+          window.cancelAnimationFrame(blurRafRef.current);
+          blurRafRef.current = 0;
+        }
         const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
           '[data-tv-virtual-idx]'
         );
@@ -188,9 +202,25 @@ export function VirtualHorizontalRow<T>({
           const parsed = Number.parseInt(rawIdx, 10);
           if (!Number.isNaN(parsed) && focusedIndexRef.current !== parsed) {
             focusedIndexRef.current = parsed;
-            syncRange(parsed);
+            if (parsed <= range.start + overscan || parsed >= range.end - overscan) {
+              syncRange(parsed);
+            }
           }
         }
+      }}
+      onBlurCapture={() => {
+        if (blurRafRef.current) window.cancelAnimationFrame(blurRafRef.current);
+        blurRafRef.current = window.requestAnimationFrame(() => {
+          blurRafRef.current = 0;
+          const el = containerRef.current;
+          const active = document.activeElement;
+          if (el && active && active !== document.body && !el.contains(active)) {
+            if (focusedIndexRef.current !== null) {
+              focusedIndexRef.current = null;
+              syncRange(null);
+            }
+          }
+        });
       }}
       style={{
         gap: `${gap}px`,

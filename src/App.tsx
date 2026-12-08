@@ -40,6 +40,12 @@ import {
 
 const loadLanguageSetupScreen = () =>
   import('./components/LanguageSetupScreen').then((m) => ({ default: m.LanguageSetupScreen }));
+const loadNavaAppsDrawer = () =>
+  import('./components/NavaAppsDrawer').then((m) => ({ default: m.NavaAppsDrawer }));
+const loadNavaSearchOverlay = () =>
+  import('./components/NavaSearchOverlay').then((m) => ({ default: m.NavaSearchOverlay }));
+const loadNavaSettingsDrawer = () =>
+  import('./components/NavaSettingsDrawer').then((m) => ({ default: m.NavaSettingsDrawer }));
 
 const CreatorAdminPanel = lazy(() =>
   import('./components/CreatorAdminPanel').then((m) => ({ default: m.CreatorAdminPanel }))
@@ -58,15 +64,9 @@ const MaintenanceNoticeModal = lazy(() =>
     default: m.MaintenanceNoticeModal,
   }))
 );
-const NavaAppsDrawer = lazy(() =>
-  import('./components/NavaAppsDrawer').then((m) => ({ default: m.NavaAppsDrawer }))
-);
-const NavaSearchOverlay = lazy(() =>
-  import('./components/NavaSearchOverlay').then((m) => ({ default: m.NavaSearchOverlay }))
-);
-const NavaSettingsDrawer = lazy(() =>
-  import('./components/NavaSettingsDrawer').then((m) => ({ default: m.NavaSettingsDrawer }))
-);
+const NavaAppsDrawer = lazy(loadNavaAppsDrawer);
+const NavaSearchOverlay = lazy(loadNavaSearchOverlay);
+const NavaSettingsDrawer = lazy(loadNavaSettingsDrawer);
 const AppUpdateModal = lazy(() =>
   import('./components/AppUpdateModal').then((m) => ({ default: m.AppUpdateModal }))
 );
@@ -154,12 +154,39 @@ function loadSavedSettings(): LauncherSettings {
   }
 }
 
+function areInstalledAppsEqual(prev: InstalledApp[], next: InstalledApp[]): boolean {
+  if (prev === next) return true;
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    const a = prev[i];
+    const b = next[i];
+    if (
+      a.packageName !== b.packageName ||
+      a.name !== b.name ||
+      a.category !== b.category ||
+      a.isLeanback !== b.isLeanback ||
+      a.isSystemApp !== b.isSystemApp ||
+      (a.icon?.length ?? 0) !== (b.icon?.length ?? 0)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function focusFirstHomeAppOrSettings() {
+  const initialApp = document.querySelector<HTMLElement>(
+    '#gtv-home-shell [data-tv-row="apps"] [data-tv-initial="true"]'
+  );
+  if (initialApp) {
+    initialApp.focus({ preventScroll: true });
+    return;
+  }
   const firstApp = document.querySelector<HTMLElement>(
     '#gtv-home-shell [data-tv-row="apps"] [data-tv-focusable="true"]'
   );
   if (firstApp) {
-    firstApp.focus({ preventScroll: false });
+    firstApp.focus({ preventScroll: true });
     return;
   }
   focusElementById('top-settings');
@@ -221,6 +248,8 @@ export default function App({ isBootIntroActive = false }: AppProps) {
   const lastCatalogFetchRef = useRef<number>(0);
   const lastCatalogDateRef = useRef<string>(getDailyDateKey());
   const lastRemoteStatusFetchRef = useRef<number>(0);
+  const lastAppsRefreshRef = useRef<number>(0);
+  const lastHomeFocusIdRef = useRef<string | null>(null);
   const hasAutoPromptedUpdateRef = useRef(false);
   const appsRef = useRef<InstalledApp[]>(apps);
   const favoritePackagesRef = useRef<string[]>(settings.favoritePackages);
@@ -286,6 +315,10 @@ export default function App({ isBootIntroActive = false }: AppProps) {
   } = useSpotifyNowPlaying(isScreensaverActive);
 
   const activateScreensaver = useCallback(() => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.dataset.tvId && active.closest('#gtv-home-shell')) {
+      lastHomeFocusIdRef.current = active.dataset.tvId;
+    }
     screensaverActivatedAtRef.current = Date.now();
     setOverlay('none');
     setIsScreensaverActive(true);
@@ -479,33 +512,45 @@ export default function App({ isBootIntroActive = false }: AppProps) {
   }, []);
 
   const loadLauncherData = useCallback(async (silent = false) => {
-    if (!silent && apps.length === 0) {
+    if (!silent && appsRef.current.length === 0) {
       setIsLoadingApps(true);
     }
     try {
+      lastAppsRefreshRef.current = Date.now();
       const [appsResult, versionInfo] = await Promise.all([
         getInstalledApps(),
         getCurrentAppVersion(),
       ]);
-      appsRef.current = appsResult.apps;
-      setApps(appsResult.apps);
+      const changed = !areInstalledAppsEqual(appsRef.current, appsResult.apps);
       setIsNative(appsResult.isNative);
       setAppVersion(versionInfo);
       setIsVersionLoaded(true);
-      try {
-        localStorage.setItem('vora_installed_apps_cache', JSON.stringify(appsResult.apps));
-      } catch {
-        // Ignorar
+
+      if (changed) {
+        appsRef.current = appsResult.apps;
+        setApps(appsResult.apps);
+        setLiveCatalog((prev) =>
+          deduplicateCatalog(prev, appsResult.apps, favoritePackagesRef.current)
+        );
+        const persistCache = () => {
+          try {
+            localStorage.setItem('vora_installed_apps_cache', JSON.stringify(appsResult.apps));
+          } catch {
+            // Ignorar
+          }
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(persistCache, { timeout: 1500 });
+        } else {
+          window.setTimeout(persistCache, 450);
+        }
       }
-      setLiveCatalog((prev) =>
-        deduplicateCatalog(prev, appsResult.apps, favoritePackagesRef.current)
-      );
     } finally {
       if (!silent) {
         setIsLoadingApps(false);
       }
     }
-  }, [apps.length]);
+  }, []);
 
   const loadRemoteStatus = useCallback(
     async (repoSlug: string) => {
@@ -638,80 +683,106 @@ export default function App({ isBootIntroActive = false }: AppProps) {
     []
   );
 
-  // Cargar apps instaladas con requestAnimationFrame mientras la intro está en marcha
+  // Escalonar tareas pesadas post-intro para evitar congelamientos justo al iniciar navegación D-Pad
   useEffect(() => {
-    const rafId = window.requestAnimationFrame(() => {
+    if (isBootIntroActive) return;
+    const timer = window.setTimeout(() => {
       void loadLauncherData(false);
-    });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [loadLauncherData]);
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [isBootIntroActive, loadLauncherData]);
 
-  // Diferir carga dinámica de Firebase hasta que termine la intro para no frenar el arranque
+  // Diferir carga dinámica de Firebase y precarga de overlays hasta momentos libres del TV
   useEffect(() => {
     if (isBootIntroActive) return;
 
     let cancelled = false;
     let unsubscribe: (() => void) | null = null;
-    const rafId = window.requestAnimationFrame(() => {
-      void import('./services/firebase').then(
-        ({ subscribeToLauncherStatus, testFirestoreConnection }) => {
-          if (cancelled) return;
-          void testFirestoreConnection();
-          unsubscribe = subscribeToLauncherStatus(
-            (status) => {
-              setRemoteStatus(status);
-              const forcedNow = Boolean(status.maintenanceMode);
-              if (forcedNow && !wasMaintenanceForcedRef.current) {
-                wasMaintenanceForcedRef.current = true;
-                setActiveTab('inicio');
-                setTopBarVisible(true);
-                setOverlay((curr) =>
-                  curr === 'none' || curr === 'update' ? 'maintenance' : curr
-                );
-              } else if (!forcedNow && wasMaintenanceForcedRef.current) {
-                wasMaintenanceForcedRef.current = false;
-                setOverlay((curr) => (curr === 'maintenance' ? 'none' : curr));
-                void loadLiveCatalog(true);
-              }
-            },
-            undefined,
-            { ignoreInitialMaintenance: true }
-          );
-        }
-      );
-    });
+    let idleId = 0;
+
+    const preloadOverlaysTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      void loadNavaSettingsDrawer();
+      void loadNavaAppsDrawer();
+      void loadNavaSearchOverlay();
+    }, 2400);
+
+    const firebaseTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      const startFirebase = () => {
+        if (cancelled) return;
+        void import('./services/firebase').then(
+          ({ subscribeToLauncherStatus, testFirestoreConnection }) => {
+            if (cancelled) return;
+            void testFirestoreConnection();
+            unsubscribe = subscribeToLauncherStatus(
+              (status) => {
+                setRemoteStatus(status);
+                const forcedNow = Boolean(status.maintenanceMode);
+                if (forcedNow && !wasMaintenanceForcedRef.current) {
+                  wasMaintenanceForcedRef.current = true;
+                  setActiveTab('inicio');
+                  setTopBarVisible(true);
+                  setOverlay((curr) =>
+                    curr === 'none' || curr === 'update' ? 'maintenance' : curr
+                  );
+                } else if (!forcedNow && wasMaintenanceForcedRef.current) {
+                  wasMaintenanceForcedRef.current = false;
+                  setOverlay((curr) => (curr === 'maintenance' ? 'none' : curr));
+                  void loadLiveCatalog(true);
+                }
+              },
+              undefined,
+              { ignoreInitialMaintenance: true }
+            );
+          }
+        );
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(startFirebase, { timeout: 2000 });
+      } else {
+        startFirebase();
+      }
+    }, 1500);
 
     return () => {
       cancelled = true;
-      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(preloadOverlaysTimer);
+      window.clearTimeout(firebaseTimer);
+      if (idleId && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
       if (unsubscribe) unsubscribe();
     };
   }, [isBootIntroActive, loadLiveCatalog, setTopBarVisible]);
 
-  // Diferir catálogo de recomendaciones hasta que termine la intro
+  // Diferir catálogo de recomendaciones unos ms después de la consulta de apps para no saturar el arranque
   useEffect(() => {
     if (isBootIntroActive || effectiveAppsOnly || catalogInitializedRef.current) return;
-    const rafId = window.requestAnimationFrame(() => {
+    const timer = window.setTimeout(() => {
       void loadLiveCatalog(false);
-    });
-    return () => window.cancelAnimationFrame(rafId);
+    }, 380);
+    return () => window.clearTimeout(timer);
   }, [isBootIntroActive, effectiveAppsOnly, loadLiveCatalog]);
 
-  // Refrescar apps en segundo plano y rotar recomendaciones si cambia el día calendario
+  // Refrescar apps en segundo plano con cooldown y rotar recomendaciones si cambia el día calendario
   useEffect(() => {
     if (isBootIntroActive) return;
 
-    const refreshOnReturn = () => {
+    const refreshOnReturn = (e?: Event) => {
       if (document.visibilityState === 'hidden') return;
+      const reason = (e as CustomEvent<{ reason?: string }> | undefined)?.detail?.reason;
+      if (reason === 'window_focus') return;
+
       const now = Date.now();
-      if (now - lastRemoteStatusFetchRef.current > 15_000) {
+      if (now - lastRemoteStatusFetchRef.current > 20_000) {
         void loadRemoteStatus(settings.updateRepo);
       }
 
-      // 1. Siempre verificar en segundo plano si hay aplicaciones nuevas instaladas en Android TV
-      void loadLauncherData(true);
+      if (now - lastAppsRefreshRef.current > 8_000) {
+        void loadLauncherData(true);
+      }
 
-      // 2. Si el día cambió (ej: medianoche o nuevo día), rotar automáticamente el catálogo
       const today = getDailyDateKey();
       if (today !== lastCatalogDateRef.current) {
         lastCatalogDateRef.current = today;
@@ -729,7 +800,6 @@ export default function App({ isBootIntroActive = false }: AppProps) {
       }
     }, 5 * 60_000);
 
-    // Comprobación periódica cada minuto para rotar automáticamente al cambiar de día a medianoche
     const periodicDateCheckId = window.setInterval(() => {
       const today = getDailyDateKey();
       if (today !== lastCatalogDateRef.current) {
@@ -741,14 +811,12 @@ export default function App({ isBootIntroActive = false }: AppProps) {
     }, 60_000);
 
     document.addEventListener('visibilitychange', refreshOnReturn);
-    window.addEventListener('focus', refreshOnReturn);
     window.addEventListener('pageshow', refreshOnReturn);
     window.addEventListener('voraTvResume', refreshOnReturn);
     return () => {
       window.clearInterval(periodicStatusId);
       window.clearInterval(periodicDateCheckId);
       document.removeEventListener('visibilitychange', refreshOnReturn);
-      window.removeEventListener('focus', refreshOnReturn);
       window.removeEventListener('pageshow', refreshOnReturn);
       window.removeEventListener('voraTvResume', refreshOnReturn);
     };
@@ -800,6 +868,16 @@ export default function App({ isBootIntroActive = false }: AppProps) {
     appVersion.versionName,
   ]);
 
+  const openOverlayFromHome = useCallback((nextOverlay: LauncherOverlay) => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.dataset.tvId && active.closest('#gtv-home-shell')) {
+      lastHomeFocusIdRef.current = active.dataset.tvId;
+    }
+    setOverlay(nextOverlay);
+  }, []);
+
+  const pendingReturnFocusTargetsRef = useRef<string[] | null>(null);
+
   const closeOverlayToHome = useCallback(
     (focusTargetId?: string) => {
       suppressLaunchUntilRef.current = performance.now() + 440;
@@ -814,20 +892,50 @@ export default function App({ isBootIntroActive = false }: AppProps) {
           // Ignorar
         }
       }
-      setOverlay('none');
-      void loadLauncherData(true);
-      if (!effectiveAppsOnly) {
-        void loadLiveCatalog(false);
+      const targets: string[] = [];
+      if (lastHomeFocusIdRef.current) {
+        targets.push(lastHomeFocusIdRef.current);
       }
-      window.requestAnimationFrame(() => {
-        if (focusTargetId && focusElementById(focusTargetId)) {
+      lastHomeFocusIdRef.current = null;
+      if (focusTargetId) {
+        targets.push(focusTargetId);
+      }
+      pendingReturnFocusTargetsRef.current = targets;
+      setOverlay('none');
+    },
+    [overlay, remoteManifest]
+  );
+
+  // Enfocar inmediatamente tras el commit cuando Home vuelve a estar activo (antes del rAF de navegación)
+  const isHomeInteractive =
+    overlay === 'none' &&
+    !isBootIntroActive &&
+    !needsLanguageSetup &&
+    !isScreensaverActive &&
+    !showCreatorAdmin &&
+    !launchingApp;
+
+  useEffect(() => {
+    if (!isHomeInteractive) return;
+    const pendingTargets = pendingReturnFocusTargetsRef.current;
+    if (pendingTargets !== null) {
+      pendingReturnFocusTargetsRef.current = null;
+      for (const id of pendingTargets) {
+        if (focusElementById(id)) {
           return;
         }
-        focusFirstHomeAppOrSettings();
-      });
-    },
-    [overlay, remoteManifest, effectiveAppsOnly, loadLauncherData, loadLiveCatalog]
-  );
+      }
+      focusFirstHomeAppOrSettings();
+      return;
+    }
+    if (lastHomeFocusIdRef.current) {
+      const remembered = lastHomeFocusIdRef.current;
+      lastHomeFocusIdRef.current = null;
+      if (focusElementById(remembered)) {
+        return;
+      }
+    }
+  }, [isHomeInteractive]);
 
   // Enfocar automáticamente al concluir la intro si no hace falta elegir idioma
   useEffect(() => {
@@ -840,10 +948,7 @@ export default function App({ isBootIntroActive = false }: AppProps) {
       hasFocusedAfterBootRef.current = true;
       suppressLaunchUntilRef.current = performance.now() + 440;
       if (!needsLanguageSetup) {
-        const rafId = window.requestAnimationFrame(() => {
-          focusFirstHomeAppOrSettings();
-        });
-        return () => window.cancelAnimationFrame(rafId);
+        focusFirstHomeAppOrSettings();
       }
     }
   }, [isBootIntroActive, needsLanguageSetup]);
@@ -933,7 +1038,7 @@ export default function App({ isBootIntroActive = false }: AppProps) {
   const handleSelectTab = useCallback(
     (tab: HomeTab) => {
       if (tab === 'apps') {
-        setOverlay('apps');
+        openOverlayFromHome('apps');
         return;
       }
       if (effectiveAppsOnly && tab === 'envivo') {
@@ -945,7 +1050,7 @@ export default function App({ isBootIntroActive = false }: AppProps) {
         void loadLiveCatalog(false);
       }
     },
-    [effectiveAppsOnly, loadLiveCatalog]
+    [effectiveAppsOnly, loadLiveCatalog, openOverlayFromHome, setTopBarVisible]
   );
 
   const startLaunchingIntro = useCallback(
@@ -1163,12 +1268,12 @@ export default function App({ isBootIntroActive = false }: AppProps) {
   );
 
   const handleOpenAllApps = useCallback(() => {
-    setOverlay('apps');
-  }, []);
+    openOverlayFromHome('apps');
+  }, [openOverlayFromHome]);
 
   const handleOpenMaintenanceInfo = useCallback(() => {
-    setOverlay('maintenance');
-  }, []);
+    openOverlayFromHome('maintenance');
+  }, [openOverlayFromHome]);
 
   const handleRefreshCatalogMemo = useCallback(() => {
     void loadLiveCatalog(false);
@@ -1184,8 +1289,8 @@ export default function App({ isBootIntroActive = false }: AppProps) {
     }));
   }, [updateSettings]);
 
-  const handleOpenSearch = useCallback(() => setOverlay('search'), []);
-  const handleOpenSettings = useCallback(() => setOverlay('settings'), []);
+  const handleOpenSearch = useCallback(() => openOverlayFromHome('search'), [openOverlayFromHome]);
+  const handleOpenSettings = useCallback(() => openOverlayFromHome('settings'), [openOverlayFromHome]);
 
   if (showCreatorAdmin) {
     return (
@@ -1198,16 +1303,12 @@ export default function App({ isBootIntroActive = false }: AppProps) {
   return (
     <div
       id="gtv-home-shell"
-      className="relative w-screen h-screen overflow-hidden flex flex-col bg-[#DCE3EE] dark:bg-[#0E1015] text-slate-900 dark:text-zinc-100 transition-colors duration-300"
+      className="relative w-screen h-screen overflow-hidden flex flex-col bg-[#DCE3EE] dark:bg-[#0E1015] text-slate-900 dark:text-zinc-100"
       style={backgroundStyle}
     >
       <div
-        className={`relative z-10 flex flex-col h-full min-h-0 transition-opacity duration-150 ${
-          overlay === 'settings'
-            ? 'opacity-70 pointer-events-none'
-            : overlay !== 'none'
-              ? 'opacity-35 pointer-events-none'
-              : 'opacity-100'
+        className={`relative z-10 flex flex-col h-full min-h-0 ${
+          overlay !== 'none' ? 'pointer-events-none' : ''
         }`}
       >
         <NavaTopBar
@@ -1268,14 +1369,14 @@ export default function App({ isBootIntroActive = false }: AppProps) {
         )}
       </div>
 
-      {/* Animación cinematográfica ligera en GPU (solo transform y opacity) al abrir una aplicación */}
+      {/* Animación ligera en GPU al abrir una aplicación */}
       <AnimatePresence>
         {launchingApp && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
             style={{
               background:
                 'radial-gradient(circle at 50% 42%, rgba(28, 39, 62, 0.94) 0%, rgba(7, 10, 16, 0.98) 72%)',
@@ -1283,22 +1384,19 @@ export default function App({ isBootIntroActive = false }: AppProps) {
             className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 pointer-events-none"
           >
             {/* Resplandor ambiental estático mediante gradiente radial (cero blur costoso) */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.85 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+            <div
               style={{
                 background:
-                  'radial-gradient(circle, rgba(245, 158, 11, 0.18) 0%, rgba(99, 102, 241, 0.08) 44%, transparent 70%)',
+                  'radial-gradient(circle, rgba(245, 158, 11, 0.16) 0%, rgba(99, 102, 241, 0.07) 44%, transparent 70%)',
               }}
               className="absolute w-[420px] h-[420px] rounded-full pointer-events-none"
             />
 
             <motion.div
-              initial={{ scale: 0.88, y: 14, opacity: 0 }}
-              animate={{ scale: 1, y: 0, opacity: 1 }}
-              exit={{ scale: 0.96, opacity: 0 }}
-              transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.98, opacity: 0 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
               className="relative flex flex-col items-center gap-5 z-10 px-8 max-w-lg text-center"
             >
               {launchingApp.icon ? (

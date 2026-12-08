@@ -42,7 +42,8 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundary
   }
 }
 
-const LazyApp = lazy(() => import('./App.tsx'));
+const loadAppModule = () => import('./App.tsx');
+const LazyApp = lazy(loadAppModule);
 
 const appContainer = document.getElementById('root')!;
 const appRoot = createRoot(appContainer);
@@ -55,10 +56,13 @@ if (!introHost) {
 }
 const introRoot = createRoot(introHost);
 
+let appPrefetched = false;
 let appMountScheduled = false;
+let appMounted = false;
 let introCompleted = false;
 
 const renderDeferredApp = (isIntroActive: boolean) => {
+  appMounted = true;
   appRoot.render(
     <RootErrorBoundary>
       <Suspense fallback={<div className="w-screen h-screen bg-black" />}>
@@ -68,19 +72,30 @@ const renderDeferredApp = (isIntroActive: boolean) => {
   );
 };
 
-// Paso 2: Una vez que la intro ya está en marcha en GPU, cargar dinámicamente menús, carruseles e iconos en segundo plano
+// Paso 2: Precargar el chunk JS sin montar DOM primero (1.6s) y luego montar App en la pausa estática (3.15s)
+// para que no compita ni con los trazos iniciales ni con el fade-out final (4.3s-5.0s)
 const scheduleDeferredAppLoad = () => {
   if (appMountScheduled) return;
   appMountScheduled = true;
 
-  window.requestAnimationFrame(() => {
-    window.setTimeout(() => {
-      renderDeferredApp(!introCompleted);
-    }, 600);
-  });
+  window.setTimeout(() => {
+    if (!appPrefetched && !introCompleted) {
+      appPrefetched = true;
+      void loadAppModule();
+    }
+  }, 1600);
+
+  window.setTimeout(() => {
+    if (introCompleted || appMounted) return;
+    window.requestAnimationFrame(() => {
+      if (!introCompleted && !appMounted) {
+        renderDeferredApp(true);
+      }
+    });
+  }, 3150);
 };
 
-// Paso 3: Al finalizar la animación de entrada, desmontar y hacer .remove() completo del contenedor y capas blur de la intro
+// Paso 3: Al finalizar la animación de entrada, desmontar y hacer .remove() completo del contenedor y capas de la intro
 const cleanupIntroFromDom = () => {
   if (introCompleted) return;
   introCompleted = true;
