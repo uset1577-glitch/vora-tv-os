@@ -12,6 +12,11 @@ on:
         description: 'Versión manual opcional (ej: 1.2.0)'
         required: false
         default: ''
+      allow_new_keystore:
+        description: 'Permitir generar un keystore nuevo si no hay Secrets ni caché (rompe actualización encima si ya había APK publicado)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -23,6 +28,8 @@ jobs:
     steps:
       - name: Checkout del repositorio
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configurar Node.js 22
         uses: actions/setup-node@v4
@@ -45,13 +52,14 @@ jobs:
       - name: Sincronizar proyecto Capacitor Android
         run: npx cap sync android
 
-      - name: Restaurar caché de keystore automático
+      - name: Restaurar caché de keystore automático (respaldo si no hay Secrets)
         id: keystore-cache
         uses: actions/cache@v4
         with:
           path: android/app/release-keystore.jks
-          key: ctvos-signing-keystore-v1
+          key: vora-tv-os-signing-keystore-v1
           restore-keys: |
+            vora-tv-os-signing-keystore-
             ctvos-signing-keystore-
 
       - name: Preparar llave de firma persistente
@@ -61,20 +69,46 @@ jobs:
           SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}
+          CACHE_HIT: ${{ steps.keystore-cache.outputs.cache-hit }}
+          ALLOW_NEW_KEYSTORE: ${{ github.event.inputs.allow_new_keystore }}
         run: |
-          if [ -n "$KEYSTORE_B64" ] && [ -n "$SECRET_STORE_PASS" ] && [ -n "$SECRET_KEY_ALIAS" ] && [ -n "$SECRET_KEY_PASS" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > android/app/release-keystore.jks
+          SET_COUNT=0
+          [ -n "$KEYSTORE_B64" ] && SET_COUNT=$((SET_COUNT + 1))
+          [ -n "$SECRET_STORE_PASS" ] && SET_COUNT=$((SET_COUNT + 1))
+          [ -n "$SECRET_KEY_ALIAS" ] && SET_COUNT=$((SET_COUNT + 1))
+          [ -n "$SECRET_KEY_PASS" ] && SET_COUNT=$((SET_COUNT + 1))
+
+          if [ "$SET_COUNT" -eq 4 ]; then
+            echo "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > android/app/release-keystore.jks
             echo "::add-mask::$SECRET_STORE_PASS"
             echo "::add-mask::$SECRET_KEY_PASS"
+
+            keytool -list \
+              -keystore android/app/release-keystore.jks \
+              -alias "$SECRET_KEY_ALIAS" \
+              -storepass "$SECRET_STORE_PASS" >/dev/null
+
             echo "store_password=$SECRET_STORE_PASS" >> "$GITHUB_OUTPUT"
             echo "key_alias=$SECRET_KEY_ALIAS" >> "$GITHUB_OUTPUT"
             echo "key_password=$SECRET_KEY_PASS" >> "$GITHUB_OUTPUT"
             echo "using_secrets=true" >> "$GITHUB_OUTPUT"
+            echo "Firma configurada desde GitHub Secrets (keystore permanente)."
+          elif [ "$SET_COUNT" -gt 0 ]; then
+            echo "::error::Configuración parcial de Secrets. Debes definir los 4 Secrets juntos: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS y ANDROID_KEY_PASSWORD."
+            exit 1
           else
             DEFAULT_ALIAS="ctvos"
             DEFAULT_PASS="ctvos-release-key-2026"
             if [ ! -f android/app/release-keystore.jks ]; then
-              echo "Generando keystore automático persistente en caché..."
+              EXISTING_RELEASES=$(gh release list --repo "$GITHUB_REPO" --limit 1 2>/dev/null | wc -l || echo "0")
+              if [ "$EXISTING_RELEASES" -gt 0 ] && [ "$ALLOW_NEW_KEYSTORE" != "true" ]; then
+                echo "::error::No se encontraron los 4 Secrets de firma (ANDROID_KEYSTORE_*) y el caché del keystore expiró o no existe, pero ya existen Releases publicados en $GITHUB_REPO. Generar un keystore nuevo rompería la actualización encima en los televisores (error de firma incompatible). Configura los 4 Secrets con tu keystore original (scripts/generate-keystore.sh) o ejecuta manualmente con allow_new_keystore=true."
+                exit 1
+              fi
+
+              echo "Generando keystore inicial para caché..."
               keytool -genkeypair \
                 -v \
                 -keystore android/app/release-keystore.jks \
@@ -84,9 +118,9 @@ jobs:
                 -validity 10000 \
                 -storepass "$DEFAULT_PASS" \
                 -keypass "$DEFAULT_PASS" \
-                -dname "CN=VORA TV OS, OU=TV, O=VORA, L=Local, ST=Local, C=ES"
+                -dname "CN=Vora TV OS, OU=TV, O=Vora, L=Local, ST=Local, C=ES"
             else
-              echo "Usando keystore persistente restaurado de caché."
+              echo "Usando keystore restaurado desde caché ($CACHE_HIT)."
             fi
             echo "store_password=$DEFAULT_PASS" >> "$GITHUB_OUTPUT"
             echo "key_alias=$DEFAULT_ALIAS" >> "$GITHUB_OUTPUT"
@@ -130,7 +164,8 @@ jobs:
             -PRELEASE_KEY_ALIAS="$KEY_ALIAS" \
             -PRELEASE_KEY_PASSWORD="$KEY_PASS"
 
-      - name: Preparar APK y version.json para OTA
+      - name: Verificar firma del APK y preparar archivos de Release
+        id: artifacts
         env:
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
@@ -144,49 +179,125 @@ jobs:
             find android/app/build/outputs -type f || true
             exit 1
           fi
-          APK_NAME="VORA-TV-OS-v${VERSION_NAME}.apk"
-          cp "$APK_SRC" "dist-release/${APK_NAME}"
-          FILE_SIZE=$(stat -c%s "dist-release/${APK_NAME}")
-          APK_URL="https://github.com/${GITHUB_REPO}/releases/download/${TAG_NAME}/${APK_NAME}"
+
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "Error: No se encontró apksigner en ANDROID_HOME/build-tools."
+            exit 1
+          fi
+
+          "$APKSIGNER" verify --verbose --print-certs "$APK_SRC" | tee dist-release/signature-info.txt
+          CERT_SHA256=$(grep -i "Signer #1 certificate SHA-256 digest:" dist-release/signature-info.txt | awk '{print $NF}' | head -n 1)
+          if [ -z "$CERT_SHA256" ]; then
+            echo "Error: El APK generado no está firmado correctamente."
+            exit 1
+          fi
+          echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+
+          APK_VERSIONED="Vora-TV-OS-v${VERSION_NAME}.apk"
+          APK_FIXED="Vora-TV-OS.apk"
+
+          cp "$APK_SRC" "dist-release/${APK_VERSIONED}"
+          cp "$APK_SRC" "dist-release/${APK_FIXED}"
+
+          FILE_SIZE=$(stat -c%s "dist-release/${APK_VERSIONED}")
+          APK_VERSIONED_URL="https://github.com/${GITHUB_REPO}/releases/download/${TAG_NAME}/${APK_VERSIONED}"
+          APK_FIXED_TAG_URL="https://github.com/${GITHUB_REPO}/releases/download/latest/${APK_FIXED}"
+          APK_LATEST_REDIRECT_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/${APK_FIXED}"
           PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
-          cat <<EOF > dist-release/version.json
-          {
-            "versionCode": ${VERSION_CODE},
-            "versionName": "${VERSION_NAME}",
-            "apkUrl": "${APK_URL}",
-            "fileSizeBytes": ${FILE_SIZE},
-            "publishedAt": "${PUBLISHED_AT}",
-            "mandatory": false,
-            "releaseNotes": "Nueva versión VORA TV OS ${TAG_NAME} (Build ${VERSION_CODE}) con mejoras de fluidez y rendimiento para Android TV."
-          }
-          EOF
+          export FILE_SIZE APK_VERSIONED_URL APK_FIXED_TAG_URL APK_LATEST_REDIRECT_URL CERT_SHA256 PUBLISHED_AT
+          node -e '
+            const fs = require("fs");
+            const data = {
+              versionCode: Number(process.env.VERSION_CODE),
+              versionName: process.env.VERSION_NAME,
+              apkUrl: process.env.APK_VERSIONED_URL,
+              fixedApkUrl: process.env.APK_FIXED_TAG_URL,
+              latestRedirectApkUrl: process.env.APK_LATEST_REDIRECT_URL,
+              sha256Signature: process.env.CERT_SHA256,
+              fileSizeBytes: Number(process.env.FILE_SIZE),
+              publishedAt: process.env.PUBLISHED_AT,
+              mandatory: false,
+              releaseNotes: `Nueva versión Vora TV OS ${process.env.TAG_NAME} (Build ${process.env.VERSION_CODE}) con mejoras de fluidez y rendimiento para Android TV.`
+            };
+            fs.writeFileSync("dist-release/version.json", JSON.stringify(data, null, 2) + "\n");
+          '
 
-      - name: Publicar APK y version.json en GitHub Releases
+      - name: Limpiar APKs versionados anteriores del release fijo (tag latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f latest "${GITHUB_SHA}"
+          git push -f origin refs/tags/latest
+
+          if gh release view latest --repo "$GITHUB_REPO" >/dev/null 2>&1; then
+            OLD_ASSETS=$(gh release view latest --repo "$GITHUB_REPO" --json assets --jq '.assets[].name' | grep -E '^Vora-TV-OS-v.*\.apk$' || true)
+            for asset in $OLD_ASSETS; do
+              gh release delete-asset latest "$asset" --repo "$GITHUB_REPO" --yes || true
+            done
+          fi
+
+      - name: Publicar APK fijo y versionado en tag permanente (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Vora TV OS (Última versión · ${{ steps.version.outputs.tag_name }})"
+          body: |
+            Compilación más reciente de **Vora TV OS** (${{ steps.version.outputs.tag_name }} · Build ${{ steps.version.outputs.version_code }}).
+
+            - Archivo fijo para Downloader / Atom.bio: `Vora-TV-OS.apk`
+            - Archivo con versión: `Vora-TV-OS-v${{ steps.version.outputs.version_name }}.apk`
+            - Firma SHA-256: `${{ steps.artifacts.outputs.cert_sha256 }}`
+          make_latest: false
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: |
+            dist-release/Vora-TV-OS.apk
+            dist-release/Vora-TV-OS-v${{ steps.version.outputs.version_name }}.apk
+            dist-release/version.json
+
+      - name: Publicar release versionado con ambos APKs y version.json
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag_name }}
-          name: "VORA TV OS ${{ steps.version.outputs.tag_name }}"
-          body: "VORA TV OS ${{ steps.version.outputs.tag_name }} (Build ${{ steps.version.outputs.version_code }})"
+          name: "Vora TV OS ${{ steps.version.outputs.tag_name }}"
+          body: |
+            Vora TV OS ${{ steps.version.outputs.tag_name }} (Build ${{ steps.version.outputs.version_code }})
+
+            - APK versionado: `Vora-TV-OS-v${{ steps.version.outputs.version_name }}.apk`
+            - APK nombre fijo: `Vora-TV-OS.apk`
+            - Firma SHA-256: `${{ steps.artifacts.outputs.cert_sha256 }}`
           make_latest: true
+          overwrite_files: true
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            dist-release/VORA-TV-OS-v${{ steps.version.outputs.version_name }}.apk
+            dist-release/Vora-TV-OS-v${{ steps.version.outputs.version_name }}.apk
+            dist-release/Vora-TV-OS.apk
             dist-release/version.json
 
-      - name: Guardar resumen de compilación
+      - name: Guardar resumen de compilación y URLs directas
         env:
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           TAG_NAME: ${{ steps.version.outputs.tag_name }}
+          GITHUB_REPO: ${{ github.repository }}
+          CERT_SHA256: ${{ steps.artifacts.outputs.cert_sha256 }}
           USING_SECRETS: ${{ steps.signing.outputs.using_secrets }}
         run: |
-          echo "### VORA TV OS ${TAG_NAME} compilado correctamente" >> "$GITHUB_STEP_SUMMARY"
-          echo "- APK: \`VORA-TV-OS-v${VERSION_NAME}.apk\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Vora TV OS ${TAG_NAME} compilado y publicado" >> "$GITHUB_STEP_SUMMARY"
+          echo "- APK con versión: \`Vora-TV-OS-v${VERSION_NAME}.apk\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- APK nombre fijo: \`Vora-TV-OS.apk\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Build (versionCode): \`${VERSION_CODE}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Certificado SHA-256: \`${CERT_SHA256}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- URL directa fija (Downloader / Atom.bio): \`https://github.com/${GITHUB_REPO}/releases/download/latest/Vora-TV-OS.apk\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- URL alternativa latest: \`https://github.com/${GITHUB_REPO}/releases/latest/download/Vora-TV-OS.apk\`" >> "$GITHUB_STEP_SUMMARY"
           if [ "$USING_SECRETS" = "false" ]; then
-            echo "- Firma: Keystore automático persistente en caché de GitHub Actions." >> "$GITHUB_STEP_SUMMARY"
+            echo "- ⚠️ Firma: Keystore temporal en caché (caduca a los 7 días sin actividad). Configura los 4 Secrets (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) usando \`scripts/generate-keystore.sh\` para garantizar la misma firma para siempre." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "- Firma: Keystore fijo desde GitHub Secrets." >> "$GITHUB_STEP_SUMMARY"
+            echo "- Firma: Keystore permanente desde GitHub Secrets." >> "$GITHUB_STEP_SUMMARY"
           fi
