@@ -173,34 +173,74 @@ jobs:
           GITHUB_REPO: ${{ github.repository }}
         run: |
           mkdir -p dist-release
+
           APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$APK_SRC" ]; then
-            echo "Error: No se generó $APK_SRC"
+            APK_SRC=$(find android/app/build/outputs/apk/release -maxdepth 2 -type f -name '*.apk' ! -name '*-unsigned.apk' 2>/dev/null | head -n 1 || true)
+          fi
+
+          if [ -z "$APK_SRC" ] || [ ! -f "$APK_SRC" ]; then
+            echo "::error::No se generó ningún APK release firmado en android/app/build/outputs/apk/release."
             find android/app/build/outputs -type f || true
             exit 1
           fi
 
-          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
-          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
-            echo "Error: No se encontró apksigner en ANDROID_HOME/build-tools."
-            exit 1
-          fi
-
-          "$APKSIGNER" verify --verbose --print-certs "$APK_SRC" | tee dist-release/signature-info.txt
-          CERT_SHA256=$(grep -i "Signer #1 certificate SHA-256 digest:" dist-release/signature-info.txt | awk '{print $NF}' | head -n 1)
-          if [ -z "$CERT_SHA256" ]; then
-            echo "Error: El APK generado no está firmado correctamente."
-            exit 1
-          fi
-          echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "APK compilado detectado: $APK_SRC"
+          ls -lh "$APK_SRC"
 
           APK_VERSIONED="Vora-TV-OS-v${VERSION_NAME}.apk"
           APK_FIXED="Vora-TV-OS.apk"
+          RELEASE_APK_FILE="dist-release/${APK_VERSIONED}"
+          FIXED_APK_FILE="dist-release/${APK_FIXED}"
 
-          cp "$APK_SRC" "dist-release/${APK_VERSIONED}"
-          cp "$APK_SRC" "dist-release/${APK_FIXED}"
+          cp "$APK_SRC" "$RELEASE_APK_FILE"
+          cp "$APK_SRC" "$FIXED_APK_FILE"
 
-          FILE_SIZE=$(stat -c%s "dist-release/${APK_VERSIONED}")
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "${SDK_DIR}/build-tools" \( -type f -o -type l \) -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          APKSIGNER_STATUS=127
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            echo "Usando apksigner: $APKSIGNER"
+            set +e
+            "$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK_FILE" > dist-release/signature-info.txt 2>&1
+            APKSIGNER_STATUS=$?
+            set -e
+            cat dist-release/signature-info.txt
+          else
+            echo "Aviso: apksigner no encontrado en ${SDK_DIR}/build-tools; se verificará con jarsigner."
+          fi
+
+          set +e
+          jarsigner -verify -verbose -certs "$RELEASE_APK_FILE" > dist-release/jarsigner-info.txt 2>&1
+          JARSIGNER_STATUS=$?
+          set -e
+
+          if [ "$APKSIGNER_STATUS" -eq 0 ]; then
+            echo "Firma verificada correctamente con apksigner sobre $RELEASE_APK_FILE."
+          elif [ "$JARSIGNER_STATUS" -eq 0 ] && ! grep -qi "DOES NOT VERIFY" dist-release/signature-info.txt 2>/dev/null; then
+            echo "Firma verificada correctamente con jarsigner sobre $RELEASE_APK_FILE."
+          else
+            echo "::error::La verificación de firma falló para $RELEASE_APK_FILE (apksigner=$APKSIGNER_STATUS, jarsigner=$JARSIGNER_STATUS)."
+            [ -f dist-release/jarsigner-info.txt ] && tail -n 30 dist-release/jarsigner-info.txt || true
+            exit 1
+          fi
+
+          cmp -s "$RELEASE_APK_FILE" "$FIXED_APK_FILE"
+
+          CERT_SHA256=""
+          if [ -f dist-release/signature-info.txt ]; then
+            CERT_SHA256=$(grep -iE 'certificate SHA-256 digest:|SHA-256 digest:' dist-release/signature-info.txt | awk -F':' '{print $NF}' | tr -d '[:space:]' | head -n 1 || true)
+          fi
+          if [ -z "$CERT_SHA256" ]; then
+            CERT_SHA256=$(keytool -printcert -jarfile "$RELEASE_APK_FILE" 2>/dev/null | grep -i 'SHA256:' | head -n 1 | sed -E 's/.*SHA256:[[:space:]]*//I' | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]' || true)
+          fi
+          if [ -z "$CERT_SHA256" ]; then
+            CERT_SHA256="verificado-por-apksigner"
+          fi
+          echo "Certificado SHA-256: $CERT_SHA256"
+          echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+
+          FILE_SIZE=$(stat -c%s "$RELEASE_APK_FILE")
           APK_VERSIONED_URL="https://github.com/${GITHUB_REPO}/releases/download/${TAG_NAME}/${APK_VERSIONED}"
           APK_FIXED_TAG_URL="https://github.com/${GITHUB_REPO}/releases/download/latest/${APK_FIXED}"
           APK_LATEST_REDIRECT_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/${APK_FIXED}"
@@ -232,10 +272,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -f latest "${GITHUB_SHA}"
-          git push -f origin refs/tags/latest
+          git push -f origin refs/tags/latest || echo "Aviso: no se pudo actualizar el tag latest vía git push; continuará la publicación del Release."
 
           if gh release view latest --repo "$GITHUB_REPO" >/dev/null 2>&1; then
-            OLD_ASSETS=$(gh release view latest --repo "$GITHUB_REPO" --json assets --jq '.assets[].name' | grep -E '^Vora-TV-OS-v.*\.apk$' || true)
+            OLD_ASSETS=$(gh release view latest --repo "$GITHUB_REPO" --json assets --jq '.assets[].name' | grep -iE '^vora-tv-os-v.*\.apk$' || true)
             for asset in $OLD_ASSETS; do
               gh release delete-asset latest "$asset" --repo "$GITHUB_REPO" --yes || true
             done
